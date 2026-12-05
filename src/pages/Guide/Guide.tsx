@@ -345,6 +345,14 @@ export const Guide = () => {
             src='/shots/18-history.jpg'
             caption='The history: who proposed, who signed and who carried out, each line linked to its transaction.'
           />
+          A carry-out the network calls failed is not always one where nothing
+          moved. Its notice and its line in the history say which of three it
+          was. Nothing changed in the safe: the action is as it was. The
+          receiver refused: what the safe sent came back and the action is used
+          up. Or the safe&apos;s call went through and a later step failed
+          elsewhere: what it sent is gone and the action is used up. Then check
+          the balances before anyone proposes it again: proposed again, it is
+          paid twice.
         </Step>
 
         <Step number={9} title='Or discard it'>
@@ -417,10 +425,10 @@ export const Guide = () => {
           Last, read the green line that says it pays exactly what mvxvest wants
           now and the fees it names. Any red line means do not sign it.
           mvxvest&apos;s fees go to its owner. If they change after the batch is
-          proposed, the line turns red: carried out, it would fail, the tokens
-          would come back and the action would be used up. Discard it and
-          propose it again. To pay no fees, mvxvest&apos;s owner sets both to
-          zero before the batch is proposed.
+          proposed, the line turns red: carried out, mvxvest would refuse it,
+          the tokens would come back and the action would be used up. Discard it
+          and propose it again. To pay no fees, mvxvest&apos;s owner sets both
+          to zero before the batch is proposed.
           <Shot
             src='/shots/22-vesting-cards.jpg'
             caption='A cancel and a batch waiting on a devnet safe: what each one does now, every vesting with its dates and amounts and the fees.'

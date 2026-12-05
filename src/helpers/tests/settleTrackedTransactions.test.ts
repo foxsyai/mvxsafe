@@ -55,7 +55,8 @@ import {
   QUICK_LOOK_MS,
   readTransaction,
   SESSION_MAX_AGE_MS,
-  UNHEARD_MS
+  UNHEARD_MS,
+  WORD_LOOKS
 } from '../settleTrackedTransactions';
 
 const SAFE = 'erd1qqqqqqqqqqqqqpgqvhmkludyju7m9acwpfchadgeux9h0xa2mg8s523mc5';
@@ -462,6 +463,95 @@ describe('a session opened here at send (FIN-TXB-01)', () => {
       expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
       clock += LOOK_EVERY_MS;
     }
+  });
+});
+
+describe('a failed carry-out (FIN-TXB-07)', () => {
+  // The network calls a carry-out failed also when the safe's call went
+  // through and a later step failed: the toast says which kind it was.
+  const failedPerform = jest.fn();
+  let own: ReturnType<typeof createSettler>;
+  beforeEach(() => {
+    failedPerform.mockReset();
+    own = createSettler({
+      read,
+      failedPerform,
+      now: () => clock,
+      wallNow: () => wall,
+      soon
+    });
+  });
+  afterEach(() => own.stop());
+
+  const carriedOut = (data: string) => {
+    const hash = newHash();
+    wall += 1000;
+    const sessionId = openSettledSession(
+      [
+        {
+          hash,
+          status: 'pending',
+          sender: SIGNER,
+          receiver: SAFE,
+          nonce: 100,
+          value: '0',
+          gasLimit: 30_000_000,
+          gasPrice: 1_000_000_000,
+          chainID: 'D',
+          version: 2,
+          data: Buffer.from(data).toString('base64')
+        } as any
+      ],
+      {
+        transactionsDisplayInfo: {
+          processingMessage: 'Carrying out action 12...',
+          errorMessage: 'Carrying out action 12 failed',
+          successMessage: 'Carrying out action 12 done'
+        }
+      }
+    );
+    network.set(hash, { status: 'fail', returnMessage: 'not enough gas' });
+    return { hash, sessionId };
+  };
+  const title = (sessionId: string) =>
+    session(sessionId).transactionsDisplayInfo?.errorMessage;
+
+  it('is held back until the record says what happened, then says it', async () => {
+    const { hash, sessionId } = carriedOut('performAction@0c');
+    failedPerform
+      .mockResolvedValueOnce({ ready: false })
+      .mockResolvedValue({ ready: true, kind: 'delivered' });
+    await own.tick();
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+    clock += QUICK_LOOK_MS;
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(failedPerform).toHaveBeenLastCalledWith(hash, SAFE);
+    expect(title(sessionId)).toBe(
+      "Carrying out action 12 failed: not enough gas. The safe's call went through: what it sent is gone and the action is used up. Check the balances before proposing it again."
+    );
+  });
+
+  it(`is said as failed, without more, when the record is not final after ${WORD_LOOKS} looks`, async () => {
+    const { sessionId } = carriedOut('performAction@0c');
+    failedPerform.mockResolvedValue({ ready: false });
+    for (let look = 1; look < WORD_LOOKS; look++) {
+      await own.tick();
+      expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+      clock += QUICK_LOOK_MS;
+    }
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(title(sessionId)).toBe(
+      'Carrying out action 12 failed: not enough gas'
+    );
+  });
+
+  it('a failure that is not a carry-out is not looked up', async () => {
+    const { sessionId } = carriedOut('sign@0c');
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(failedPerform).not.toHaveBeenCalled();
   });
 });
 

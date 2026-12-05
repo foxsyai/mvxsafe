@@ -32,6 +32,11 @@ import {
   TransactionsDisplayInfoType,
   TransactionServerStatusesEnum
 } from 'lib/sdkDapp/sdkDapp.types';
+import {
+  FAILED_PERFORM_WORDS,
+  isPerform,
+  readFailedPerform
+} from 'multisig/failedPerform';
 import { apiFresh, gatewayFresh } from 'multisig/network';
 
 /** A healthy session settles well within this, and is left to sdk-dapp until then. */
@@ -46,6 +51,11 @@ const QUICK_FOR_MS = 60_000;
  * looked at: it comes back if the network turns out to hold it.
  */
 export const UNHEARD_MS = 2 * 60_000;
+/**
+ * A failed carry-out is held back for at most this many looks, until the API's
+ * record says which kind of failure it was (FIN-TXB-07).
+ */
+export const WORD_LOOKS = 4;
 /** After this, a session the network gives no final answer for is let go. */
 export const GIVE_UP_MS = 10 * 60_000;
 /** Older sessions, by the time in their id, are history restored from storage. */
@@ -175,6 +185,9 @@ interface Watch {
   heard?: boolean;
   /** Opened here at send, so looked at quickly at first. */
   quick?: boolean;
+  /** Its outcome, known and held back until it can be said what it means. */
+  outcome?: TransactionBatchStatusesEnum;
+  wordLooks?: number;
 }
 
 const monotonic = () =>
@@ -199,6 +212,7 @@ const outcomeOf = (session: SessionTransactionType) => {
 
 export const createSettler = ({
   read = readTransaction,
+  failedPerform = readFailedPerform,
   now = monotonic,
   wallNow = () => Date.now(),
   soon = (run: () => void) => {
@@ -206,6 +220,7 @@ export const createSettler = ({
   }
 }: {
   read?: (hash: string) => Promise<NetworkAnswer | null>;
+  failedPerform?: typeof readFailedPerform;
   now?: () => number;
   wallNow?: () => number;
   soon?: (run: () => void) => void;
@@ -226,14 +241,18 @@ export const createSettler = ({
     sessionId: string,
     outcome: TransactionBatchStatusesEnum,
     before: string,
-    errorMessage?: string
+    errorMessage?: string,
+    meaning?: string
   ) => {
     written.set(sessionId, outcome);
     // The app's own words lead, and the network's reason follows: a called
-    // contract's words never stand alone as the title (FIN-TXB-03).
+    // contract's words never stand alone as the title (FIN-TXB-03). Then what
+    // a failed carry-out means for the safe (FIN-TXB-07).
     const own = sessions()[sessionId]?.transactionsDisplayInfo?.errorMessage;
-    const title =
+    const reason =
       errorMessage && own ? `${own}: ${errorMessage}` : errorMessage;
+    const lead = String(reason ?? own ?? '').replace(/\.+$/, '');
+    const title = meaning ? [lead, meaning].filter(Boolean).join('. ') : reason;
     updateSessionStatus({
       sessionId,
       status: outcome,
@@ -283,6 +302,22 @@ export const createSettler = ({
     setAccountNonce(Math.min(...nonces));
   };
 
+  /**
+   * What a failed carry-out in the session means for the safe, once the API's
+   * record says; not ready while it does not.
+   */
+  const meaningOf = async (session?: SessionTransactionType) => {
+    const perform = session?.transactions.find(
+      ({ status, data }) => String(status) === 'fail' && isPerform(data)
+    );
+    if (!perform?.hash) return { ready: true };
+    const { ready, kind } = await failedPerform(
+      String(perform.hash),
+      String(perform.receiver)
+    );
+    return { ready, words: kind ? FAILED_PERFORM_WORDS[kind] : undefined };
+  };
+
   /** `last`: the final look at a session taken back to processing. */
   const look = async (sessionId: string, watch: Watch, last = false) => {
     watch.looking = true;
@@ -312,10 +347,25 @@ export const createSettler = ({
           }
         });
       }
-      const outcome = outcomeOf(sessions()[sessionId]);
+      const outcome = watch.outcome ?? outcomeOf(sessions()[sessionId]);
       if (outcome) {
+        const meaning =
+          outcome === fail
+            ? await meaningOf(sessions()[sessionId])
+            : { ready: true };
+        watch.wordLooks = (watch.wordLooks ?? 0) + 1;
+        if (!meaning.ready && !last && watch.wordLooks < WORD_LOOKS) {
+          watch.outcome = outcome;
+          return;
+        }
         watch.done = true;
-        await settle(sessionId, outcome, before, watch.errorMessage);
+        await settle(
+          sessionId,
+          outcome,
+          before,
+          watch.errorMessage,
+          meaning.words
+        );
         return;
       }
       if (last) {
@@ -349,7 +399,11 @@ export const createSettler = ({
       const born = Number(sessionId);
       const old =
         !Number.isFinite(born) || wallNow() - born > SESSION_MAX_AGE_MS;
-      if (!isOpen(status) || unsettled(session).length === 0) continue;
+      if (!isOpen(status)) continue;
+      // Every transaction answered: done, unless what it means is still awaited.
+      if (unsettled(session).length === 0 && !watches.get(sessionId)?.outcome) {
+        continue;
+      }
       // An old one is history, unless mvxsafe took it back to processing:
       // sdk-dapp never follows that status, so it would spin for ever, after
       // a laptop's sleep or a reload (review of PR #29).

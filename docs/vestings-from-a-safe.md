@@ -98,7 +98,9 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
 - the checks:
   - the code hash;
   - the payment against mvxvest's fees now. A fee changed since the proposal is **red**: carried
-    out, it fails, the tokens come back and the action is used up;
+    out, mvxvest refuses it, the tokens come back and the action is used up (#35 below). Not every
+    failed carry-out is a refusal: when the safe's call goes through and a later step fails, what
+    it sent is gone. The notice and the history say which it was;
   - the safe's balances and whether it can receive the keys;
   - a tranche date that has passed, in **amber**: it vests at once;
   - a batch that cannot be cancelled, in **amber**;
