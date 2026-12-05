@@ -138,7 +138,13 @@ export const exportSafes = (): string =>
  */
 export const importSafes = (
   text: string
-): { added: number; skipped: number; renamed?: number } => {
+): {
+  added: number;
+  skipped: number;
+  renamed?: number;
+  named?: number;
+  namesMarked?: number;
+} => {
   let parsed: any;
   try {
     parsed = JSON.parse(text);
@@ -150,7 +156,7 @@ export const importSafes = (
     throw new Error('That file holds no list of safes.');
   }
 
-  mergeLabels(parsed?.labels);
+  const names = mergeLabels(parsed?.labels);
 
   const list = read();
   const known = new Set(list.map((safe) => safe.address));
@@ -178,5 +184,11 @@ export const importSafes = (
     added++;
   }
   if (added > 0) write(list);
-  return renamed > 0 ? { added, skipped, renamed } : { added, skipped };
+  return {
+    added,
+    skipped,
+    ...(renamed > 0 ? { renamed } : {}),
+    ...(names.added > 0 ? { named: names.added } : {}),
+    ...(names.marked > 0 ? { namesMarked: names.marked } : {})
+  };
 };

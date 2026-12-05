@@ -17,12 +17,12 @@ beforeEach(() => window.localStorage.clear());
 
 test('control: ordinary names pass unchanged, in any one alphabet', () => {
   mergeLabels({
-    [address(1)]: 'Sebastian Marian',
+    [address(1)]: 'Finance Lead',
     [address(2)]: 'Ops & Treasury',
     [address(3)]: 'Ana-Maria',
     [address(4)]: 'Лора Чолакова'
   });
-  expect(getLabel(address(1))).toBe('Sebastian Marian');
+  expect(getLabel(address(1))).toBe('Finance Lead');
   expect(getLabel(address(2))).toBe('Ops & Treasury');
   expect(getLabel(address(3))).toBe('Ana-Maria');
   expect(getLabel(address(4))).toBe('Лора Чолакова');
@@ -31,19 +31,19 @@ test('control: ordinary names pass unchanged, in any one alphabet', () => {
 test('an imported name loses its invisible and direction-changing characters', () => {
   mergeLabels({
     [address(1)]: 'Trea‮sury',
-    [address(2)]: 'Seb​astian',
+    [address(2)]: 'Oper​ations',
     [address(3)]: '⁦Bob⁩',
     [address(4)]: 'Carolㅤ'
   });
   expect(getLabel(address(1))).toBe('Treasury');
-  expect(getLabel(address(2))).toBe('Sebastian');
+  expect(getLabel(address(2))).toBe('Operations');
   expect(getLabel(address(3))).toBe('Bob');
   expect(getLabel(address(4))).toBe('Carol');
 });
 
 test('wide lookalike letters are folded into ordinary ones', () => {
-  mergeLabels({ [address(1)]: 'Ｓｅｂａｓｔｉａｎ' });
-  expect(getLabel(address(1))).toBe('Sebastian');
+  mergeLabels({ [address(1)]: 'Ｏｐｅｒａｔｉｏｎｓ' });
+  expect(getLabel(address(1))).toBe('Operations');
 });
 
 test('a name that passes itself off as an address is refused', () => {
@@ -69,4 +69,22 @@ test('the same rules apply to a typed name and to one already stored', () => {
     JSON.stringify({ [address(2)]: 'Er‍in' })
   );
   expect(getLabel(address(2))).toBe('Erin');
+});
+
+// A name is shown in place of its address: an imported one already in use for
+// another address is marked, as a safe's is (FIN-WEB-03, 5 Dec 2026).
+test('an imported name already in use is marked "(imported)", even at full length', () => {
+  setLabel(address(1), 'Finance lead');
+  const long = 'A'.repeat(40);
+  setLabel(address(2), long);
+  expect(
+    mergeLabels({
+      [address(3)]: 'finance  LEAD',
+      [address(4)]: 'Finance lead',
+      [address(5)]: long
+    })
+  ).toEqual({ added: 3, marked: 3 });
+  expect(getLabel(address(3))).toBe('finance LEAD (imported)');
+  expect(getLabel(address(4))).toBe('Finance lead (imported 2)');
+  expect(getLabel(address(5))).toBe(`${'A'.repeat(29)} (imported)`);
 });

@@ -314,12 +314,19 @@ export const Safes = () => {
     setError('');
     setNotice('');
     try {
-      const { added, skipped, renamed } = importSafes(await file.text());
+      const { added, skipped, renamed, named, namesMarked } = importSafes(
+        await file.text()
+      );
       setSafes(getAllSafes());
+      // The names of addresses are said too: they are shown in place of the
+      // addresses, and one that clashed is marked (FIN-WEB-03).
+      const names = named
+        ? ` Named ${named} address${named === 1 ? '' : 'es'}.${namesMarked ? ` ${namesMarked} of those names ${namesMarked === 1 ? 'was' : 'were'} already in use for another address, and ${namesMarked === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`
+        : '';
       setNotice(
-        added === 0 && skipped === 0
+        added === 0 && skipped === 0 && !named
           ? 'That file held nothing to add.'
-          : `Added ${added}${skipped ? `, skipped ${skipped} already here or invalid` : ''}.${renamed ? ` ${renamed} had a name already in use, and ${renamed === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`
+          : `${added === 0 && skipped === 0 ? 'No safes to add.' : `Added ${added}${skipped ? `, skipped ${skipped} already here or invalid` : ''}.${renamed ? ` ${renamed} had a name already in use, and ${renamed === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`}${names}`
       );
     } catch (failure: any) {
       setError(failure?.message ?? 'That file could not be read.');
