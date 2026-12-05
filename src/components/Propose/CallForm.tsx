@@ -30,8 +30,10 @@ import {
   input,
   labelRow,
   primaryButton,
+  PromptGate,
   rowsForSlots,
   StuckNote,
+  usePromptGate,
   useStuck
 } from './shared';
 
@@ -57,6 +59,8 @@ export interface FormProps {
   disabledReason?: string;
   onBusyChange?: (busy: boolean) => void;
   onProposed: (sent: boolean) => void;
+  /** The panel's one prompt at a time; a form on its own keeps its own. */
+  prompt?: PromptGate;
 }
 
 export const CallForm = ({
@@ -65,7 +69,8 @@ export const CallForm = ({
   disabled = false,
   disabledReason,
   onBusyChange,
-  onProposed
+  onProposed,
+  prompt
 }: FormProps) => {
   const [to, setTo] = useState('');
   const [abi, setAbi] = useState<{
@@ -82,6 +87,8 @@ export const CallForm = ({
   const [tokenLines, setTokenLines] = useState<Check[]>([]);
   const [trying, setTrying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const ownGate = usePromptGate(onBusyChange);
+  const gate = prompt ?? ownGate;
   const [error, setError] = useState('');
   const stuck = useStuck(busy);
 
@@ -210,8 +217,9 @@ export const CallForm = ({
   const submit = async () => {
     setError('');
     if (!ready || blocked || disabled) return;
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     let reachedWallet = false;
     let sent = false;
     try {
@@ -229,10 +237,12 @@ export const CallForm = ({
       setEgld('');
       setRows([]);
     } catch (failure) {
-      setError(explainWalletFailure(failure, 'The proposal'));
+      if (!gate.newerOpen(mine)) {
+        setError(explainWalletFailure(failure, 'The proposal'));
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
     if (reachedWallet) onProposed(sent);
   };
 
@@ -400,7 +410,7 @@ export const CallForm = ({
         <Tip text='Puts the call in front of the board. Your wallet will ask you to sign this proposal, which costs a small network fee and calls nothing by itself.'>
           <button
             type='button'
-            disabled={busy || disabled || !ready || blocked}
+            disabled={busy || disabled || gate.prompting || !ready || blocked}
             onClick={submit}
             className={primaryButton}
           >
@@ -432,7 +442,7 @@ export const CallForm = ({
           <StuckNote
             onStartOver={() => {
               setBusy(false);
-              onBusyChange?.(false);
+              gate.giveUp();
             }}
           />
         )}

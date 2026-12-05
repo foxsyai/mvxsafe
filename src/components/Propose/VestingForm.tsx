@@ -33,6 +33,7 @@ import {
   primaryButton,
   quietButton,
   StuckNote,
+  usePromptGate,
   useStuck
 } from './shared';
 
@@ -54,7 +55,8 @@ export const VestingForm = ({
   disabled = false,
   disabledReason,
   onBusyChange,
-  onProposed
+  onProposed,
+  prompt
 }: FormProps & { tokens: TokenBalance[] }) => {
   const pin = pinnedMvxvest();
   const fungible = tokens.filter((token) =>
@@ -68,6 +70,8 @@ export const VestingForm = ({
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState('');
   const [busy, setBusy] = useState(false);
+  const ownGate = usePromptGate(onBusyChange);
+  const gate = prompt ?? ownGate;
   const [error, setError] = useState('');
   const stuck = useStuck(busy);
   // One person's schedule, written into the rows.
@@ -207,8 +211,9 @@ export const VestingForm = ({
     if (busy) return;
     setError('');
     if (!ready || disabled || !facts) return;
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     let reachedWallet = false;
     let sent = false;
     try {
@@ -247,14 +252,16 @@ export const VestingForm = ({
       setRows('');
       setLabel('');
     } catch (failure) {
-      setError(
-        reachedWallet
-          ? explainWalletFailure(failure, 'The proposal')
-          : String((failure as Error)?.message ?? failure)
-      );
+      if (!gate.newerOpen(mine)) {
+        setError(
+          reachedWallet
+            ? explainWalletFailure(failure, 'The proposal')
+            : String((failure as Error)?.message ?? failure)
+        );
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
     if (reachedWallet) onProposed(sent);
   };
 
@@ -458,7 +465,7 @@ export const VestingForm = ({
         <Tip text='Puts the batch in front of the board. Your wallet will ask you to sign this proposal, which costs a small network fee and moves nothing by itself.'>
           <button
             type='button'
-            disabled={busy || disabled || !ready}
+            disabled={busy || disabled || gate.prompting || !ready}
             onClick={submit}
             className={primaryButton}
           >
@@ -472,7 +479,7 @@ export const VestingForm = ({
           <StuckNote
             onStartOver={() => {
               setBusy(false);
-              onBusyChange?.(false);
+              gate.giveUp();
             }}
           />
         )}

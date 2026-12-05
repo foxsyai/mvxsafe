@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Slot } from 'multisig/abiForm';
 import type { Check } from 'multisig/inspect';
 import { ArgumentKind, encodeArgument } from 'multisig/legacyCalls';
@@ -70,6 +70,69 @@ export const StuckNote = ({
     . If you did sign it, it is on its way and will appear {where} by itself.
   </p>
 );
+
+/**
+ * One wallet prompt at a time in the propose panel (FIN-WEB-05, 5 Dec 2026).
+ * A prompt opens only when none is open anywhere in the panel, and each has a
+ * number. "start over" gives up on the open one, and a prompt answered after
+ * that, or after a newer one opened, frees nothing: neither its form nor the
+ * page is let go under the newer prompt (BRW-08, for the forms). The page
+ * hears of every prompt through onBusyChange.
+ */
+export interface PromptGate {
+  /** True while a prompt of the panel is open. */
+  prompting: boolean;
+  /** Opens a prompt: its number, or 0 when another one is open. */
+  open: () => number;
+  /** True while this prompt is the open one. */
+  isMine: (mine: number) => boolean;
+  /** True while a prompt opened after this one is open. */
+  newerOpen: (mine: number) => boolean;
+  /** This prompt was answered: the panel is free, if it still was the open one. */
+  close: (mine: number) => void;
+  /** "start over": the open prompt is given up. */
+  giveUp: () => void;
+}
+
+export const usePromptGate = (
+  onBusyChange?: (busy: boolean) => void
+): PromptGate => {
+  const newest = useRef(0);
+  const openOne = useRef(0);
+  const [prompting, setPrompting] = useState(false);
+  const report = useRef(onBusyChange);
+  useEffect(() => {
+    report.current = onBusyChange;
+  });
+  const release = useCallback(() => {
+    openOne.current = 0;
+    setPrompting(false);
+    report.current?.(false);
+  }, []);
+  return useMemo(
+    () => ({
+      prompting,
+      open: () => {
+        if (openOne.current) return 0;
+        const mine = ++newest.current;
+        openOne.current = mine;
+        setPrompting(true);
+        report.current?.(true);
+        return mine;
+      },
+      isMine: (mine: number) => mine !== 0 && openOne.current === mine,
+      newerOpen: (mine: number) =>
+        openOne.current !== 0 && openOne.current !== mine,
+      close: (mine: number) => {
+        if (mine !== 0 && openOne.current === mine) release();
+      },
+      giveUp: () => {
+        if (openOne.current) release();
+      }
+    }),
+    [prompting, release]
+  );
+};
 
 /** A code hash, broken anywhere so it never pushes the page sideways. */
 /** A code hash; "not read" when the API stated one without the code (EXT-01). */
