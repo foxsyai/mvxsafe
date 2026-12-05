@@ -1,4 +1,11 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AddressLine } from 'components/Address';
 import { Info, Tip } from 'components/Info';
@@ -53,6 +60,9 @@ const pendingCard =
 const label = 'text-xs text-[#6B7280]';
 const grouped = (count: number) => count.toLocaleString('en-US');
 const HOLDINGS_ROWS = 20;
+// How long the cards' buttons wait after the cards changed places, so that a
+// press aimed at one card cannot land on the one that just took its place.
+const SETTLE_MS = 1500;
 
 /**
  * The route. It refuses anything that is not an address before touching the
@@ -121,6 +131,8 @@ const SafeView = ({ address }: { address: string }) => {
   const [stale, setStale] = useState(false);
   // True between a successful send and the read that shows its result.
   const [awaiting, setAwaiting] = useState(false);
+  // True for a moment after the cards changed places: see SETTLE_MS.
+  const [settling, setSettling] = useState(false);
   // What a performer typed as the gas of an action the network cannot simulate.
   const [gasText, setGasText] = useState<Record<number, string>>({});
 
@@ -466,7 +478,7 @@ const SafeView = ({ address }: { address: string }) => {
   const run = async (actionId: number, work: () => Promise<unknown>) => {
     // One wallet prompt at a time: every action button is disabled while this
     // runs, or a second transaction could be built on the same nonce (WEB-08).
-    if (walletOpen || awaiting) return;
+    if (walletOpen || awaiting || settling) return;
     const mine = ++promptRef.current;
     setWorking(actionId);
     setProblem('');
@@ -599,6 +611,35 @@ const SafeView = ({ address }: { address: string }) => {
       ? signedFirst
       : (a, b) => b.actionId - a.actionId
   );
+  // Which action each place on the page holds, top to bottom: the one asked
+  // for by its number, then the list. A read the visitor did not start can
+  // put another card under a pointer that was aimed at the one before, and a
+  // press would sign an action nobody read (FIN-WEB-07, 5 Dec 2026). So when
+  // a place that held a card holds another, every button of the cards waits a
+  // moment. Before the paint: the new order is never shown with live buttons.
+  const places = [
+    ...(wanted ? [wanted.actionId] : []),
+    ...cards
+      .filter((listed) => listed.actionId !== wanted?.actionId)
+      .map((listed) => listed.actionId)
+  ].join(',');
+  const placesBefore = useRef('');
+  const settleRef = useRef(0);
+  useLayoutEffect(() => {
+    const before = placesBefore.current ? placesBefore.current.split(',') : [];
+    const now = places ? places.split(',') : [];
+    placesBefore.current = places;
+    if (!before.some((id, place) => place < now.length && now[place] !== id)) {
+      return;
+    }
+    const mine = ++settleRef.current;
+    setSettling(true);
+    timers.current.push(
+      setTimeout(() => {
+        if (alive.current && settleRef.current === mine) setSettling(false);
+      }, SETTLE_MS)
+    );
+  }, [places]);
   const olderUnread = coverage?.olderUnread ?? 0;
   const olderKnown = coverage?.olderKnown ?? 0;
   const pendingCount =
@@ -736,7 +777,9 @@ const SafeView = ({ address }: { address: string }) => {
                 <Tip text='Takes your approval back. Possible for as long as the action is still waiting.'>
                   <button
                     type='button'
-                    disabled={walletOpen || stale || awaiting || held}
+                    disabled={
+                      walletOpen || settling || stale || awaiting || held
+                    }
                     onClick={() =>
                       run(action.actionId, () =>
                         unsignAction(signer, address, action.actionId)
@@ -754,6 +797,7 @@ const SafeView = ({ address }: { address: string }) => {
                     type='button'
                     disabled={
                       walletOpen ||
+                      settling ||
                       stale ||
                       awaiting ||
                       codeUnread ||
@@ -781,6 +825,7 @@ const SafeView = ({ address }: { address: string }) => {
                   type='button'
                   disabled={
                     walletOpen ||
+                    settling ||
                     stale ||
                     awaiting ||
                     codeUnread ||
@@ -819,6 +864,7 @@ const SafeView = ({ address }: { address: string }) => {
                 type='button'
                 disabled={
                   walletOpen ||
+                  settling ||
                   stale ||
                   awaiting ||
                   held ||
