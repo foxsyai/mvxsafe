@@ -5,6 +5,7 @@
 import { Address, SmartContractController } from '@multiversx/sdk-core';
 import { readAccountFacts } from './accountFacts';
 import { api, cached, chainId, networkName, networkProvider } from './network';
+import { textOf } from './text';
 import {
   mvxvestAbi,
   mvxvestFor,
@@ -38,9 +39,7 @@ const big = (value: any): bigint =>
   BigInt(value?.toFixed ? value.toFixed() : String(value ?? '0'));
 const num = (value: any): number => Number(big(value));
 const text = (value: any): string =>
-  typeof value === 'string'
-    ? value
-    : new TextDecoder().decode(value ?? new Uint8Array(0));
+  typeof value === 'string' ? value : textOf(value);
 const bech32 = (value: any): string =>
   typeof value?.toBech32 === 'function' ? value.toBech32() : String(value);
 

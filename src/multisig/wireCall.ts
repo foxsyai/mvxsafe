@@ -1,3 +1,5 @@
+import { textOf } from './text';
+
 /**
  * The call the network really runs for a call action of the safe.
  *
@@ -47,7 +49,7 @@ export const wireCall = (
     }
   }
   const [name, ...hidden] = parts;
-  const texts = hidden.map((part) => new TextDecoder().decode(part));
+  const texts = hidden.map(textOf);
   const unreadable =
     name.length === 0 || texts.some((text) => !HEX_PAIRS.test(text));
   return {

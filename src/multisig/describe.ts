@@ -16,6 +16,7 @@
 import { Address } from '@multiversx/sdk-core';
 import { codeHashOf } from './legacyCalls';
 import { api, networkName } from './network';
+import { textOf } from './text';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
 import { wireCall } from './wireCall';
 
@@ -79,7 +80,7 @@ export const visible = (text: string): string =>
       `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`
   );
 
-const decodeText = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const decodeText = (bytes: Uint8Array) => textOf(bytes);
 
 // --- amounts -----------------------------------------------------------------
 

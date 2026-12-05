@@ -32,6 +32,7 @@ import {
   shardOf
 } from './legacyCalls';
 import { api, cached, chainId, networkProvider } from './network';
+import { textOf } from './text';
 import { readVestingCall } from './vesting';
 import {
   inspectVesting,
@@ -342,7 +343,7 @@ export const inspectUpgrade = async (
 
 /** "setFee@2386f26fc10000": the call as the safe will send it. */
 export const callData = (endpoint: Uint8Array, args: Uint8Array[]) =>
-  [new TextDecoder().decode(endpoint), ...args.map(hexOf)].join('@');
+  [textOf(endpoint), ...args.map(hexOf)].join('@');
 
 /** A call tried as the safe: what it needs, how that was found, or why it fails. */
 export type Trial =
@@ -531,8 +532,7 @@ export const selfCallChecks = (name: string, egld: bigint): Check[] => {
  * argument, ESDTNFTTransfer's fifth, MultiESDTNFTTransfer's after its tokens.
  */
 const functionAfterTransfer = (name: string, args: Uint8Array[]): string => {
-  const text = (bytes?: Uint8Array) =>
-    bytes ? new TextDecoder().decode(bytes) : '';
+  const text = (bytes?: Uint8Array) => (bytes ? textOf(bytes) : '');
   if (name === 'ESDTTransfer') return text(args[2]);
   if (name === 'ESDTNFTTransfer') return text(args[4]);
   if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
@@ -597,7 +597,7 @@ const storedActionBytes = (
  * 5 Dec 2026). mvxsafe's form never proposes one, and the card holds Sign.
  */
 const hiddenArgumentsCheck = (wire: WireCall): Check => {
-  const called = visible(new TextDecoder().decode(wire.endpoint));
+  const called = visible(textOf(wire.endpoint));
   const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
   if (wire.unreadable) {
     return {
@@ -646,7 +646,7 @@ export const inspectCall = async (
   // A code replacement dressed as a call (audit UPG-01, 14 Oct 2026). Its code
   // cannot be checked against a release here, and a large one cannot even be
   // carried out: the stored action is too big ("storage decode error").
-  const called = new TextDecoder().decode(wire.endpoint);
+  const called = textOf(wire.endpoint);
   checks.push(...builtInChecks(called, to, safe));
   checks.push(...nestedBuiltInChecks(called, args));
   if (to === safe) checks.push(...selfCallChecks(called, egld));

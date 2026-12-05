@@ -84,7 +84,9 @@ const CREATE_FUNCTIONS = new Set(['createBatch', 'create']);
 const BPS = 10000n;
 
 const utf8 = (text) => new TextEncoder().encode(text);
-const textOf = (bytes) => new TextDecoder().decode(bytes ?? new Uint8Array(0));
+// ignoreBOM keeps a leading U+FEFF, as multisig/text.ts does (FIN-SGN-05).
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
+const textOf = (bytes) => UTF8.decode(bytes ?? new Uint8Array(0));
 const bigOf = (bytes) => {
   let value = 0n;
   for (const byte of bytes ?? []) value = value * 256n + BigInt(byte);

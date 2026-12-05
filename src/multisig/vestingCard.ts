@@ -9,6 +9,7 @@ import { Address } from '@multiversx/sdk-core';
 import { formatUnits, readTokenMeta, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
+import { textOf } from './text';
 import {
   cancelGasNeed,
   entryIssues,
@@ -484,8 +485,6 @@ export const isContractAddress = (address: string) => {
   }
 };
 
-const textOf = (bytes?: Uint8Array) =>
-  new TextDecoder().decode(bytes ?? new Uint8Array(0));
 const bigOf = (bytes?: Uint8Array) => {
   let value = 0n;
   for (const byte of bytes ?? []) value = value * 256n + BigInt(byte);
