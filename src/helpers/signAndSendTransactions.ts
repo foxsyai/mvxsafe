@@ -7,6 +7,7 @@ import {
   TransactionManager,
   TransactionsDisplayInfoType
 } from 'lib';
+import { GUARDIAN_GAS } from 'multisig/gas';
 import { api } from 'multisig/network';
 import { nextSend } from './sends';
 
@@ -86,8 +87,11 @@ export const GAS_PRICE_CEILING = 10n;
  * guardian's two-factor page or a relay, and was sent as it came (tx audit
  * TXB-02, 1 Nov 2026). The version, the options and the signatures may differ:
  * a guardian added on the way is the wallet doing its work, one replaced is not.
- * So may the gas limit go up, as a guardian's does. Down it may not: a perform
- * with less than it was given runs out where it runs, and the action is used up.
+ * So may the gas limit go up, by a guardian's 50,000 and no more: the network
+ * refunds nothing above ten times the gas a call uses, so the network's
+ * maximum at ten times the price cost a signer 0.06 EGLD for one signature
+ * (FIN-TXB-05, 5 Dec 2026). Down it may not: a perform with less than it was
+ * given runs out where it runs, and the action is used up.
  * The gas price may go up to the ceiling above. The nonce may not change at all:
  * sdk-dapp sets it before the wallet sees the transaction, and one moved ahead
  * waits in the pool and runs when the gap fills, at a moment nobody chose (SNP-02).
@@ -107,6 +111,9 @@ const differenceFrom = (
       if (back[field] !== value) return FIELD_NAMES[field];
     }
     if (BigInt(signed[at].gasLimit) < gasLimits[at]) return 'its gas limit';
+    if (BigInt(signed[at].gasLimit) > gasLimits[at] + GUARDIAN_GAS) {
+      return 'its gas limit';
+    }
     if (BigInt(signed[at].gasPrice) > gasPrices[at] * GAS_PRICE_CEILING) {
       return 'its gas price';
     }
