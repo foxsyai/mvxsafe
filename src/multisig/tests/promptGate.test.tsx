@@ -59,6 +59,9 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+/** What the page was told last. */
+const lastCall = (spy: jest.Mock) => spy.mock.calls[spy.mock.calls.length - 1];
+
 const type = (placeholder: string | RegExp, value: string, nth = 0) =>
   fireEvent.change(screen.getAllByPlaceholderText(placeholder)[nth], {
     target: { value }
@@ -99,10 +102,10 @@ describe('the gate', () => {
     expect(result.current.isMine(first)).toBe(false);
     act(() => result.current.close(first));
     expect(result.current.prompting).toBe(true);
-    expect(busy.mock.calls.at(-1)).toEqual([true]);
+    expect(lastCall(busy)).toEqual([true]);
     act(() => result.current.close(second));
     expect(result.current.prompting).toBe(false);
-    expect(busy.mock.calls.at(-1)).toEqual([false]);
+    expect(lastCall(busy)).toEqual([false]);
   });
 });
 
@@ -142,14 +145,14 @@ test('in a form: a prompt given up with "start over" and answered late leaves th
   expect(
     screen.getByRole('button', { name: 'Waiting for your wallet...' })
   ).toBeDisabled();
-  expect(busy.mock.calls.at(-1)).toEqual([true]);
+  expect(lastCall(busy)).toEqual([true]);
   expect(screen.queryByText(/rejected|refused/i)).toBeNull();
 
   // The newer one is answered: now the form and the page are free.
   await act(async () => {
     prompts[1].resolve('session');
   });
-  expect(busy.mock.calls.at(-1)).toEqual([false]);
+  expect(lastCall(busy)).toEqual([false]);
 });
 
 test('in the upgrade form: no source is deployed while the proposal waits for the wallet', async () => {
