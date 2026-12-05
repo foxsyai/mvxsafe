@@ -18,7 +18,7 @@
 // TARGET is the site (https://devnet.mvxsafe.io by default, or a local
 // `vite preview` of a devnet build), SAFE a devnet safe where alice is on the
 // board, CHROMIUM a browser to use instead of Playwright's own.
-import { Account, Transaction } from '@multiversx/sdk-core';
+import { Account, Message, Transaction } from '@multiversx/sdk-core';
 import { chromium } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -36,6 +36,20 @@ const alice = Account.newFromMnemonic(
   readFileSync(`${homedir()}/.mvxsafe-devnet/alice.mnemonic`, 'utf8').trim()
 );
 const ADDRESS = alice.address.toBech32();
+
+// The sign-in proof the app checks before it acts as an address (SIN-01, and
+// at start-up since FIN-WEB-01): the key's own signature over its address and
+// a login token, made here in node. The key never enters the page.
+const signInProof = async (account) => {
+  const loginToken = `rehearsal.${Date.now()}`;
+  const signature = await account.signMessage(
+    new Message({
+      address: account.address,
+      data: Buffer.from(`${account.address.toBech32()}${loginToken}`)
+    })
+  );
+  return { loginToken, signature: Buffer.from(signature).toString('hex') };
+};
 const started = Date.now();
 const log = (...args) =>
   console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`, ...args);
@@ -123,7 +137,7 @@ page.on('pageerror', (error) => log('page error:', String(error).slice(0, 160)))
 // A session for the rehearsal wallet, which the app restores at start-up.
 await page.goto(`${TARGET}/`, { waitUntil: 'domcontentloaded', timeout: LONG });
 await page.waitForFunction(() => Boolean(sessionStorage.getItem('sdk-dapp-store')), null, { timeout: LONG });
-await page.evaluate(({ address, publicKey }) => {
+await page.evaluate(({ address, publicKey, proof }) => {
   const stored = JSON.parse(sessionStorage.getItem('sdk-dapp-store'));
   stored.state.account.address = address;
   stored.state.account.publicKey = publicKey;
@@ -131,8 +145,9 @@ await page.evaluate(({ address, publicKey }) => {
     address, balance: '0', isGuarded: false, nonce: 0, txCount: 0, scrCount: 0, claimableRewards: '0'
   };
   stored.state.loginInfo.providerType = 'rehearsal';
+  stored.state.loginInfo.tokenLogin = proof;
   sessionStorage.setItem('sdk-dapp-store', JSON.stringify(stored));
-}, { address: ADDRESS, publicKey: alice.address.toHex() });
+}, { address: ADDRESS, publicKey: alice.address.toHex(), proof: await signInProof(alice) });
 
 const polls = [];
 page.on('response', (response) => {

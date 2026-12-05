@@ -16,10 +16,24 @@
 //
 // Pictures 1 to 5 use a browser without that provider: the wallet chooser would
 // list it.
-import { Account, Address, ApiNetworkProvider, Transaction } from '@multiversx/sdk-core';
+import { Account, Address, ApiNetworkProvider, Message, Transaction } from '@multiversx/sdk-core';
 import { chromium } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+
+// The sign-in proof the app checks before it acts as an address (SIN-01, and
+// at start-up since FIN-WEB-01): the key's own signature over its address and
+// a login token, made here in node. The key never enters the page.
+const signInProof = async (account) => {
+  const loginToken = `rehearsal.${Date.now()}`;
+  const signature = await account.signMessage(
+    new Message({
+      address: account.address,
+      data: Buffer.from(`${account.address.toBech32()}${loginToken}`)
+    })
+  );
+  return { loginToken, signature: Buffer.from(signature).toString('hex') };
+};
 
 // SITE takes a local build of a branch, so its pictures can come before it is
 // deployed: a localhost certificate of its own is then accepted.
@@ -140,7 +154,7 @@ const session = async (account) => {
   await newPage(account);
   await until(() => Boolean(sessionStorage.getItem('sdk-dapp-store')), null, 'the store');
   await page.evaluate(
-    ({ address, publicKey }) => {
+    ({ address, publicKey, proof }) => {
       const stored = JSON.parse(sessionStorage.getItem('sdk-dapp-store'));
       stored.state.account.address = address;
       stored.state.account.publicKey = publicKey;
@@ -154,9 +168,10 @@ const session = async (account) => {
         claimableRewards: '0'
       };
       stored.state.loginInfo.providerType = 'guide';
+      stored.state.loginInfo.tokenLogin = proof;
       sessionStorage.setItem('sdk-dapp-store', JSON.stringify(stored));
     },
-    { address: account.address.toBech32(), publicKey: account.address.toHex() }
+    { address: account.address.toBech32(), publicKey: account.address.toHex(), proof: await signInProof(account) }
   );
   await seed(SAFES);
 };

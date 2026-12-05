@@ -19,11 +19,25 @@
 // TARGET is the site (https://devnet.mvxsafe.io by default), OUT a folder for
 // screenshots, CHROMIUM a browser to use instead of Playwright's own. Every
 // result is read back from the chain, not only from the page.
-import { Transaction } from '@multiversx/sdk-core';
+import { Message, Transaction } from '@multiversx/sdk-core';
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { big, getJson, load, query, sleep } from './chain.mjs';
+
+// The sign-in proof the app checks before it acts as an address (SIN-01, and
+// at start-up since FIN-WEB-01): the key's own signature over its address and
+// a login token, made here in node. The key never enters the page.
+const signInProof = async (account) => {
+  const loginToken = `rehearsal.${Date.now()}`;
+  const signature = await account.signMessage(
+    new Message({
+      address: account.address,
+      data: Buffer.from(`${account.address.toBech32()}${loginToken}`)
+    })
+  );
+  return { loginToken, signature: Buffer.from(signature).toString('hex') };
+};
 
 const TARGET = (process.env.TARGET ?? 'https://devnet.mvxsafe.io').replace(
   /\/$/,
@@ -170,7 +184,7 @@ const openAs = async (name) => {
     { timeout: LONG }
   );
   await page.evaluate(
-    ({ address, publicKey }) => {
+    ({ address, publicKey, proof }) => {
       const stored = JSON.parse(sessionStorage.getItem('sdk-dapp-store'));
       stored.state.account.address = address;
       stored.state.account.publicKey = publicKey;
@@ -184,9 +198,10 @@ const openAs = async (name) => {
         claimableRewards: '0'
       };
       stored.state.loginInfo.providerType = 'rehearsal';
+      stored.state.loginInfo.tokenLogin = proof;
       sessionStorage.setItem('sdk-dapp-store', JSON.stringify(stored));
     },
-    { address, publicKey: account.address.toHex() }
+    { address, publicKey: account.address.toHex(), proof: await signInProof(account) }
   );
   const reload = async () => {
     await page.goto(`${TARGET}/safe/${SAFE}`, {
