@@ -12,6 +12,7 @@ import { Info, Tip } from 'components/Info';
 import { ActionChecks, performGas } from 'components/Pending/ActionChecks';
 import { HeldCancelKeys } from 'components/Pending/HeldCancelKeys';
 import { ProposePanel } from 'components/Propose';
+import { latestSend } from 'helpers/sends';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import {
   discardAction,
@@ -161,6 +162,9 @@ const SafeView = ({ address }: { address: string }) => {
   // abandoned prompt that settles later must not release the one opened after
   // it (web audit BRW-08, 21 Oct 2026).
   const promptRef = useRef(0);
+  // The send the buttons wait for after it, and the newest wait (FIN-WEB-08).
+  const waitingFor = useRef(0);
+  const waitRef = useRef(0);
   const canPropose = role === 'BoardMember' || role === 'Proposer';
   const canSign = role === 'BoardMember';
 
@@ -572,9 +576,13 @@ const SafeView = ({ address }: { address: string }) => {
       const touched: string[] | undefined = (event as CustomEvent).detail
         ?.addresses;
       if (touched && !touched.includes(address)) return;
+      // An earlier send's signal still reads the safe again, but the buttons
+      // go on waiting for the send they wait for (FIN-WEB-08).
+      const send: unknown = (event as CustomEvent).detail?.send;
+      const earlier = typeof send === 'number' && send < waitingFor.current;
       forget(address);
       load().then((fresh) => {
-        if (fresh && alive.current) setAwaiting(false);
+        if (fresh && alive.current && !earlier) setAwaiting(false);
       });
     };
     window.addEventListener('mvxsafe:settled', again);
@@ -585,10 +593,14 @@ const SafeView = ({ address }: { address: string }) => {
   // signAndSendTransactions. Should neither arrive, the buttons are released
   // after half a minute with one last read.
   const awaitNetwork = useCallback(() => {
+    // The send just made, and this wait: the half minute of an earlier wait
+    // does not end this one (FIN-WEB-08).
+    waitingFor.current = latestSend();
+    const mine = ++waitRef.current;
     setAwaiting(true);
     timers.current.push(
       setTimeout(() => {
-        if (!alive.current) return;
+        if (!alive.current || waitRef.current !== mine) return;
         setAwaiting(false);
         forget(address);
         load();

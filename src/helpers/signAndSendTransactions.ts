@@ -8,6 +8,7 @@ import {
   TransactionsDisplayInfoType
 } from 'lib';
 import { api } from 'multisig/network';
+import { nextSend } from './sends';
 
 type SignAndSendTransactionsProps = {
   transactions: Transaction[];
@@ -227,11 +228,13 @@ export const trackSent = async (
   const addresses = [
     ...new Set(signed.map((transaction) => transaction.receiver.toBech32()))
   ];
+  // Its number, which its signals carry (FIN-WEB-08).
+  const send = nextSend();
   let settledAt = 0;
   const settled = async () => {
     settledAt = Date.now();
     window.dispatchEvent(
-      new CustomEvent('mvxsafe:settled', { detail: { addresses } })
+      new CustomEvent('mvxsafe:settled', { detail: { addresses, send } })
     );
   };
   // The clock is a safety net: skipped when the SDK reported it moments ago.
