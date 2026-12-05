@@ -11,6 +11,7 @@ import {
   DELEGATION_MANAGER_SC,
   describeMetadata,
   ESDT_SYSTEM_SC,
+  formatUnits,
   metadataChanges,
   metadataOf,
   readTokenOperation,
@@ -338,6 +339,81 @@ export const inspectUpgrade = async (
       codeBytes: sourceFacts?.codeBytes || undefined
     })
   };
+};
+
+/**
+ * A deploy from a source: the network copies the source's code as it is when
+ * this is carried out, and runs its init with the EGLD it carries. So the
+ * source is checked as an upgrade's source is (audit FIN-SGN-03, 5 Dec 2026).
+ * mvxsafe never proposes one: it comes from another tool.
+ */
+export const inspectDeploy = async (
+  fields: any[],
+  safe: string
+): Promise<Inspection> => {
+  const [amountValue, sourceValue] = fields;
+  const source = asAddress(sourceValue);
+  const egld = toBigInt(amountValue) ?? 0n;
+  const safeShard = shardOf(safe);
+  const sourceShard = source ? shardOf(source) : -1;
+  const perform = performPlan({ name: 'SCDeployFromSource' });
+  const checks: Check[] = [
+    sourceShard === safeShard
+      ? {
+          tone: 'ok',
+          text: `The source is in shard ${sourceShard}, the safe's own shard.`
+        }
+      : {
+          tone: 'bad',
+          text: `The source is in shard ${sourceShard} and the safe in shard ${safeShard}. Carrying this out will fail after the signatures and use the action up. Do not sign it.`
+        }
+  ];
+
+  let facts: AccountFacts | null = null;
+  try {
+    facts = await readAccountFacts(source);
+  } catch {
+    // Said below, and held until it is read.
+  }
+  if (!facts || facts.codeUnread) {
+    checks.push({
+      tone: 'bad',
+      text: "The source's code could not be read just now, so what the new contract would run is not shown. Check again before signing."
+    });
+    return { checks, perform, failed: true };
+  }
+  if (facts.codeHashMismatch) {
+    checks.push({
+      tone: 'bad',
+      text: "The code hash the network's API states for the source does not match the code it returned. Check it on another explorer before signing."
+    });
+  }
+  const paid =
+    egld > 0n
+      ? `, and its init would run with the ${formatUnits(egld, 18)} EGLD this sends`
+      : '';
+  if (!facts.codeHash) {
+    checks.push({
+      tone: 'bad',
+      text: 'The source holds no code. Carrying this out would fail after the signatures and use the action up.'
+    });
+  } else if (!facts.metadata && facts.ownerAddress !== safe) {
+    checks.push({
+      tone: 'warn',
+      text: `The network's API does not say whether the source is upgradeable. If it is, its owner ${facts.ownerAddress || '(unknown)'} can replace its code before this is carried out. Check it on another explorer before signing.`
+    });
+  } else if (facts.metadata?.upgradeable && facts.ownerAddress !== safe) {
+    checks.push({
+      tone: 'bad',
+      text: `The source is upgradeable: its owner ${facts.ownerAddress || '(unknown)'} can replace its code before this is carried out. The new contract would get whatever code is there then${paid}. A source should be deployed not upgradeable.`
+    });
+  } else {
+    checks.push({
+      tone: 'ok',
+      text: `The new contract gets the source's code, hash ${facts.codeHash}, which ${facts.ownerAddress === safe ? 'only this board can change' : 'nobody can change: the source is not upgradeable'}.`
+    });
+  }
+  return { checks, perform };
 };
 
 // --- calls -------------------------------------------------------------------
@@ -874,6 +950,8 @@ export const inspectAction = async (
     switch (name) {
       case 'SCUpgradeFromSource':
         return await inspectUpgrade(fields, safe);
+      case 'SCDeployFromSource':
+        return await inspectDeploy(fields, safe);
       case 'SendAsyncCall':
       case 'SendTransferExecute':
         return await inspectCall(name, fields[0], safe);
