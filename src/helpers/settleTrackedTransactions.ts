@@ -16,15 +16,20 @@
 
 import {
   addTransactionToast,
+  createTransactionsSession,
   getCallbacks,
   getStore,
+  getToastDuration,
+  registerCallbacks,
   setAccountNonce,
   updateSessionStatus,
   updateTransactionStatus
 } from 'lib/sdkDapp/sdkDapp.helpers';
 import {
   SessionTransactionType,
+  SignedTransactionType,
   TransactionBatchStatusesEnum,
+  TransactionsDisplayInfoType,
   TransactionServerStatusesEnum
 } from 'lib/sdkDapp/sdkDapp.types';
 import { apiFresh, gatewayFresh } from 'multisig/network';
@@ -32,6 +37,15 @@ import { apiFresh, gatewayFresh } from 'multisig/network';
 /** A healthy session settles well within this, and is left to sdk-dapp until then. */
 export const FIRST_LOOK_MS = 20_000;
 export const LOOK_EVERY_MS = 10_000;
+/** A session opened here is looked at this often in its first minute. */
+export const QUICK_LOOK_MS = 3_000;
+const QUICK_FOR_MS = 60_000;
+/**
+ * A session the nodes and the API have never known after this is shown as
+ * timed out, as sdk-dapp's tracker showed it after its misses, and is still
+ * looked at: it comes back if the network turns out to hold it.
+ */
+export const UNHEARD_MS = 2 * 60_000;
 /** After this, a session the network gives no final answer for is let go. */
 export const GIVE_UP_MS = 10 * 60_000;
 /** Older sessions, by the time in their id, are history restored from storage. */
@@ -159,6 +173,8 @@ interface Watch {
   errorMessage?: string;
   /** The nodes or the API knew at least one of its transactions. */
   heard?: boolean;
+  /** Opened here at send, so looked at quickly at first. */
+  quick?: boolean;
 }
 
 const monotonic = () =>
@@ -316,7 +332,8 @@ export const createSettler = ({
       }
     } finally {
       watch.looking = false;
-      watch.nextLook = now() + LOOK_EVERY_MS;
+      const early = watch.quick && now() - watch.firstSeen < QUICK_FOR_MS;
+      watch.nextLook = now() + (early ? QUICK_LOOK_MS : LOOK_EVERY_MS);
     }
   };
 
@@ -344,7 +361,8 @@ export const createSettler = ({
           nextLook: status === sent ? at + FIRST_LOOK_MS : at,
           looking: false,
           done: false,
-          sawTimedOut: false
+          sawTimedOut: false,
+          quick: status === PROCESSING && !old
         };
         watches.set(sessionId, watch);
       }
@@ -360,6 +378,16 @@ export const createSettler = ({
           // Old: history from before this page, not a give-up of its own.
           if (!old && !watch.heard) letGoOfNonces(sessionId);
         }
+        continue;
+      }
+      if (
+        status === PROCESSING &&
+        !watch.heard &&
+        !watch.sawTimedOut &&
+        at - watch.firstSeen >= UNHEARD_MS
+      ) {
+        watch.sawTimedOut = true;
+        write(sessionId, timedOut);
         continue;
       }
       if (at >= watch.nextLook) looks.push(look(sessionId, watch));
@@ -396,6 +424,44 @@ export const createSettler = ({
   });
 
   return { tick, stop: unsubscribe };
+};
+
+/**
+ * Opens the toast for what was just sent, for this settler alone to settle
+ * (FIN-TXB-01, 5 Dec 2026). sdk-dapp's track() marks a session "sent", and its
+ * tracker settles that from the API's index and nothing else, with a first
+ * check the moment the session appears: an index that said "success" while a
+ * call was still on its way to another shard, or "fail" for what the nodes
+ * had run, was the board's last word, and the settler left it standing. A
+ * session in PROCESSING is one the tracker never follows, so the nodes are
+ * asked first about every transaction sent from here.
+ */
+export const openSettledSession = (
+  transactions: SignedTransactionType[],
+  {
+    transactionsDisplayInfo,
+    onSuccess,
+    onFail
+  }: {
+    transactionsDisplayInfo?: TransactionsDisplayInfoType;
+    onSuccess?: (sessionId: string) => Promise<void>;
+    onFail?: (sessionId: string) => Promise<void>;
+  }
+) => {
+  const sessionId = createTransactionsSession({
+    transactions: transactions.map((transaction) => ({
+      ...transaction,
+      status: TransactionServerStatusesEnum.pending
+    })),
+    transactionsDisplayInfo,
+    status: PROCESSING
+  });
+  registerCallbacks({ sessionId, onSuccess, onFail });
+  addTransactionToast({
+    toastId: sessionId,
+    totalDuration: getToastDuration(transactions)
+  });
+  return sessionId;
 };
 
 /** Started once sdk-dapp's store is up; returns what stops it. */

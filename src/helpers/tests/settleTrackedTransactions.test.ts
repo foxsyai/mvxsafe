@@ -51,8 +51,11 @@ import {
   GIVE_UP_MS,
   LOOK_EVERY_MS,
   NetworkAnswer,
+  openSettledSession,
+  QUICK_LOOK_MS,
   readTransaction,
-  SESSION_MAX_AGE_MS
+  SESSION_MAX_AGE_MS,
+  UNHEARD_MS
 } from '../settleTrackedTransactions';
 
 const SAFE = 'erd1qqqqqqqqqqqqqpgqvhmkludyju7m9acwpfchadgeux9h0xa2mg8s523mc5';
@@ -344,6 +347,121 @@ describe('a session the settler took back to processing', () => {
     wall += 2 * SESSION_MAX_AGE_MS;
     await settler.tick();
     expect(statusOf(sessionId)).toBe('timedOut');
+  });
+});
+
+describe('a session opened here at send (FIN-TXB-01)', () => {
+  // sdk-dapp's tracker settled every "sent" session from the API's index
+  // alone, and the settler left its verdict standing: the nodes were never
+  // asked on the path nearly every toast takes.
+  const opened = (hash: string) => {
+    wall += 1000;
+    const onSuccess = jest.fn(async () => undefined);
+    const onFail = jest.fn(async () => undefined);
+    const sessionId = openSettledSession(
+      [
+        {
+          hash,
+          status: 'pending',
+          sender: SIGNER,
+          receiver: SAFE,
+          nonce: 100,
+          value: '0',
+          gasLimit: 30_000_000,
+          gasPrice: 1_000_000_000,
+          chainID: 'D',
+          version: 2,
+          data: ''
+        } as any
+      ],
+      {
+        transactionsDisplayInfo: {
+          processingMessage: 'Carrying out action 12...',
+          errorMessage: 'Carrying out action 12 failed',
+          successMessage: 'Carrying out action 12 done'
+        },
+        onSuccess,
+        onFail
+      }
+    );
+    return { sessionId, onSuccess, onFail };
+  };
+
+  it('shows a processing toast that sdk-dapp never settles, whatever the index says', async () => {
+    const hash = newHash();
+    const { sessionId } = opened(hash);
+    expect(toastShown(sessionId)).toBe(true);
+    get.mockResolvedValue({ data: [{ txHash: hash, status: 'success' }] });
+    await sdkPolls(3);
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+    expect(statusOf(sessionId)).not.toBe('success');
+  });
+
+  it("is settled by the nodes' answer, with the app's words first", async () => {
+    const hash = newHash();
+    const { sessionId, onFail } = opened(hash);
+    network.set(hash, { status: 'fail', returnMessage: 'not enough gas' });
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(session(sessionId).transactionsDisplayInfo?.errorMessage).toBe(
+      'Carrying out action 12 failed: not enough gas'
+    );
+    expect(onFail).toHaveBeenCalledTimes(1);
+  });
+
+  it('is looked at quickly in its first minute, then as before', async () => {
+    const hash = newHash();
+    opened(hash);
+    network.set(hash, { status: 'pending' });
+    // Sessions earlier cases left open are read too: count this one's reads.
+    const reads = () => read.mock.calls.filter(([asked]) => asked === hash);
+    await settler.tick();
+    expect(reads()).toHaveLength(1);
+    clock += QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(2);
+    clock += 60_000;
+    await settler.tick();
+    expect(reads()).toHaveLength(3);
+    clock += QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(3);
+    clock += LOOK_EVERY_MS - QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(4);
+  });
+
+  it('never known to the network: shown timed out, and back once the network holds it', async () => {
+    const hash = newHash();
+    const { sessionId, onSuccess } = opened(hash);
+    for (let at = 0; at <= UNHEARD_MS; at += LOOK_EVERY_MS) {
+      await settler.tick();
+      clock += LOOK_EVERY_MS;
+    }
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('timedOut');
+
+    network.set(hash, { status: 'pending' });
+    clock += LOOK_EVERY_MS;
+    await settler.tick();
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+
+    network.set(hash, { status: 'success' });
+    clock += LOOK_EVERY_MS;
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('success');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('heard of in time: never shown as timed out while the network works on it', async () => {
+    const hash = newHash();
+    const { sessionId } = opened(hash);
+    network.set(hash, { status: 'pending' });
+    for (let at = 0; at <= 2 * UNHEARD_MS; at += LOOK_EVERY_MS) {
+      await settler.tick();
+      expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+      clock += LOOK_EVERY_MS;
+    }
   });
 });
 

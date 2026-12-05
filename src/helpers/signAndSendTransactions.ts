@@ -2,6 +2,7 @@ import { setAccountNonce } from '@multiversx/sdk-dapp/out/store/actions/account/
 import {
   getAccountProvider,
   getLatestNonce,
+  SignedTransactionType,
   Transaction,
   TransactionComputer,
   TransactionManager,
@@ -11,6 +12,7 @@ import { GUARDIAN_GAS } from 'multisig/gas';
 import { LOST_ANSWER } from 'multisig/lostAnswer';
 import { api } from 'multisig/network';
 import { nextSend } from './sends';
+import { openSettledSession } from './settleTrackedTransactions';
 
 type SignAndSendTransactionsProps = {
   transactions: Transaction[];
@@ -263,7 +265,9 @@ export const trackSent = async (
       );
     }
   });
-  const sessionId = await TransactionManager.getInstance().track(ours, {
+  // Settled by mvxsafe's settler alone, which asks the nodes first
+  // (FIN-TXB-01, 5 Dec 2026).
+  const sessionId = openSettledSession(ours as SignedTransactionType[], {
     transactionsDisplayInfo,
     onSuccess: settled,
     onFail: settled

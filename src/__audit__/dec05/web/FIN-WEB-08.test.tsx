@@ -25,6 +25,7 @@
  */
 import '../../display/restoreSetImmediate';
 import '@testing-library/jest-dom';
+import { Address, Transaction } from '@multiversx/sdk-core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { trackSent } from 'helpers/signAndSendTransactions';
@@ -53,7 +54,16 @@ jest.mock('lib', () => ({
   // trackSent's own clock is what tells the page.
   TransactionManager: {
     getInstance: () => ({ track: async () => 'session' })
-  }
+  },
+  // trackSent follows what was signed, under the hash of its bytes (FIN-TXB-02).
+  TransactionComputer: jest.requireActual('@multiversx/sdk-core')
+    .TransactionComputer
+}));
+// trackSent opens its toast's session itself now: stubbed, as track was
+// (FIN-TXB-01, 5 Dec 2026).
+jest.mock('helpers/settleTrackedTransactions', () => ({
+  ...jest.requireActual('helpers/settleTrackedTransactions'),
+  openSettledSession: () => 'session'
 }));
 jest.mock('multisig/actions', () => ({
   signAction: jest.fn(),
@@ -124,11 +134,20 @@ beforeEach(() => {
   });
   // The wallet signs and the network accepts, every time; what follows a send
   // is the app's own: trackSent, for a transaction whose receiver is the safe.
-  (signAction as jest.Mock)
-    .mockReset()
-    .mockImplementation(() =>
-      trackSent([{ receiver: { toBech32: () => SAFE } }] as any, [] as any)
-    );
+  (signAction as jest.Mock).mockReset().mockImplementation(() =>
+    trackSent(
+      [
+        new Transaction({
+          sender: Address.newFromBech32(ME),
+          receiver: Address.newFromBech32(SAFE),
+          gasLimit: 10_000_000n,
+          chainID: 'D',
+          nonce: 1n
+        })
+      ],
+      [] as any
+    )
+  );
 });
 afterEach(() => {
   quiet.mockRestore();

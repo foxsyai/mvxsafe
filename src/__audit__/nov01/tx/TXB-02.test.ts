@@ -79,6 +79,12 @@ jest.mock('@multiversx/sdk-dapp/out/managers/TransactionManager', () => ({
     })
   }
 }));
+// trackSent opens its toast's session itself now: stubbed, as track was
+// (FIN-TXB-01, 5 Dec 2026).
+jest.mock('helpers/settleTrackedTransactions', () => ({
+  ...jest.requireActual('helpers/settleTrackedTransactions'),
+  openSettledSession: () => 'session'
+}));
 
 /** What comes back from the wallet, in place of what was given. */
 const wallet = {
