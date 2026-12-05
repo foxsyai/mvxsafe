@@ -12,6 +12,7 @@ import {
   U32Value
 } from '@multiversx/sdk-core';
 import { describeAction, toBigInt } from './describe';
+import { FailedPerform, readFailedPerform } from './failedPerform';
 import { PerformPlan } from './gas';
 import {
   Check,
@@ -149,7 +150,12 @@ export interface HistoryEntry {
   sender: string;
   functionName: string;
   status: string;
+  /** For a carry-out the network calls failed: which kind (FIN-TXB-08). */
+  failedAs?: FailedPerform;
 }
+
+/** At most this many failed carry-outs are looked up per read of the History. */
+const FAILED_LOOKUPS = 8;
 
 const toNumber = (balance: string, decimals: number) =>
   Number(balance) / Math.pow(10, decimals);
@@ -1214,13 +1220,33 @@ export const readHistory = async (address: string): Promise<HistoryEntry[]> => {
     `/accounts/${address}/transactions?size=25&fields=txHash,timestamp,sender,function,status`
   );
 
-  return transactions.map((transaction) => ({
+  const entries: HistoryEntry[] = transactions.map((transaction) => ({
     txHash: transaction.txHash,
     timestamp: Number(transaction.timestamp ?? 0),
     sender: transaction.sender ?? '',
     functionName: transaction.function ?? 'transfer',
     status: transaction.status ?? ''
   }));
+  // A failed carry-out may still have paid: its record says which kind it was
+  // (FIN-TXB-07, FIN-TXB-08). Read through the cache; one that cannot be read
+  // is still shown as failed.
+  await Promise.all(
+    entries
+      .filter(
+        ({ functionName, status }) =>
+          functionName === 'performAction' && status === 'fail'
+      )
+      .slice(0, FAILED_LOOKUPS)
+      .map(async (entry) => {
+        const { ready, kind } = await readFailedPerform(
+          entry.txHash,
+          address,
+          api
+        );
+        if (ready && kind) entry.failedAs = kind;
+      })
+  );
+  return entries;
 };
 
 export interface ContractInfo {

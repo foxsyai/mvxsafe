@@ -21,6 +21,10 @@ import {
   signAction,
   unsignAction
 } from 'multisig/actions';
+import {
+  FAILED_PERFORM_LABELS,
+  FAILED_PERFORM_WORDS
+} from 'multisig/failedPerform';
 import type { Inspection } from 'multisig/inspect';
 import {
   actionIdInData,
@@ -288,7 +292,7 @@ const SafeView = ({ address }: { address: string }) => {
       setWanted(null);
       setWantedNote(
         found.status === 'finished'
-          ? `Action #${id} was carried out or discarded: the contract keeps nothing under that number, so nothing is waiting there.`
+          ? `Action #${id} was carried out or discarded: the contract keeps nothing under that number, so nothing is waiting there. A carry-out that failed can also have used it up: the history says how it went.`
           : `Action #${id} does not exist yet: the last one proposed is #${found.last}.`
       );
     },
@@ -1476,7 +1480,28 @@ const SafeView = ({ address }: { address: string }) => {
                       }
                     )}
                   </td>
-                  <td className='px-4 py-3 text-white'>{entry.functionName}</td>
+                  <td className='px-4 py-3 text-white'>
+                    {entry.functionName}
+                    {/* A failed transaction says so, and a failed carry-out
+                        which kind it was (FIN-TXB-08, 5 Dec 2026). */}
+                    {(entry.status === 'fail' ||
+                      entry.status === 'invalid') && (
+                      <span
+                        className='ml-2 inline-block rounded bg-red-500/15 px-1.5 py-0.5 text-xs text-red-300'
+                        title={
+                          entry.failedAs
+                            ? FAILED_PERFORM_WORDS[entry.failedAs]
+                            : 'The network reports this transaction as failed.'
+                        }
+                      >
+                        {entry.status === 'invalid'
+                          ? 'invalid'
+                          : entry.failedAs
+                            ? FAILED_PERFORM_LABELS[entry.failedAs]
+                            : 'failed'}
+                      </span>
+                    )}
+                  </td>
                   <td className='px-4 py-3 font-mono text-xs text-[#6B7280]'>
                     {/* The same names as the board, never the raw address beside them. */}
                     <AddressLine
