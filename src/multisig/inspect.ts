@@ -33,6 +33,7 @@ import {
 } from './legacyCalls';
 import { api, cached, chainId, networkProvider } from './network';
 import { textOf } from './text';
+import { beyondU64, u64Of } from './u64';
 import { readVestingCall } from './vesting';
 import {
   inspectVesting,
@@ -536,9 +537,7 @@ const functionAfterTransfer = (name: string, args: Uint8Array[]): string => {
   if (name === 'ESDTTransfer') return text(args[2]);
   if (name === 'ESDTNFTTransfer') return text(args[4]);
   if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
-    let count = 0;
-    for (const byte of args[1]) count = count * 256 + byte;
-    return text(args[2 + count * 3]);
+    return text(args[2 + Number(u64Of(args[1])) * 3]);
   }
   return '';
 };
@@ -615,6 +614,37 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
 };
 
 /**
+ * A nonce or a token count written as more than a 64-bit number (audits
+ * FIN-SGN-02 and FIN-CAL-03, 5 Dec 2026). The network reads a nonce's last 8
+ * bytes, so the sentence names the nonce that moves; it refuses such a count
+ * today. mvxsafe never writes either that way, and the card holds Sign.
+ */
+const beyondU64Checks = (name: string, args: Uint8Array[]): Check[] => {
+  const checks: Check[] = [];
+  const nonces: Uint8Array[] = [];
+  if (name === 'ESDTNFTTransfer' && args.length >= 2) nonces.push(args[1]);
+  if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
+    if (beyondU64(args[1])) {
+      checks.push({
+        tone: 'bad',
+        text: `The number of tokens it sends is written as more than a 64-bit number. The network refuses such a count today; older versions of its code read only the last 8 bytes, ${u64Of(args[1])}. mvxsafe never writes a count that way. Sign and Carry it out are held.`
+      });
+    }
+    const count = u64Of(args[1]);
+    for (let at = 0n; at < count && 3 + Number(at) * 3 < args.length; at++) {
+      nonces.push(args[3 + Number(at) * 3]);
+    }
+  }
+  for (const nonce of nonces.filter(beyondU64)) {
+    checks.push({
+      tone: 'bad',
+      text: `A nonce is written as more than a 64-bit number. The network reads only its last 8 bytes, so it moves nonce ${u64Of(nonce)}, as the sentence says, not the number written. mvxsafe never writes a nonce that way. Sign and Carry it out are held.`
+    });
+  }
+  return checks;
+};
+
+/**
  * A call that leaves the safe: whom it goes to, whether it works when the safe
  * sends it, and the gas a perform gets from that.
  */
@@ -637,6 +667,9 @@ export const inspectCall = async (
   const wire = wireCall(endpoint, storedArgs);
   const args = wire.args;
   if (wire.carried > 0) checks.push(hiddenArgumentsCheck(wire));
+  const tooLong = beyondU64Checks(textOf(wire.endpoint), args);
+  checks.push(...tooLong);
+  const held = wire.carried > 0 || tooLong.length > 0;
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
@@ -742,7 +775,7 @@ export const inspectCall = async (
       text: `A call to ${contract} needs about ${(Number(perform.need) / 1e6).toLocaleString('en-US')}M gas where it runs, so carrying this out is given that contract's default, ${perform.gasLimit.toLocaleString('en-US')}. With much less it runs out and the action is used up.`
     });
   }
-  const hold = wire.carried > 0 ? { hold: true } : {};
+  const hold = held ? { hold: true } : {};
   return vesting?.details
     ? { checks, perform, vesting: vesting.details, ...hold }
     : { checks, perform, ...hold };

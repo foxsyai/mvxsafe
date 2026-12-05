@@ -92,6 +92,9 @@ const bigOf = (bytes) => {
   for (const byte of bytes ?? []) value = value * 256n + BigInt(byte);
   return value;
 };
+// A nonce or a count as the network's built-ins read it, the low 64 bits, as
+// multisig/u64.ts does (FIN-SGN-02, FIN-CAL-03).
+const u64Of = (bytes) => bigOf(bytes) & ((1n << 64n) - 1n);
 const toBig = (value) =>
   BigInt(value?.toFixed ? value.toFixed() : String(value));
 const toNum = (value) => Number(toBig(value));
@@ -889,7 +892,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
   }
   if (name === 'MultiESDTNFTTransfer' && to === safe && args.length >= 2) {
     const contract = addressAt(args[0]);
-    const count = Number(bigOf(args[1]));
+    const count = Number(u64Of(args[1]));
     if (
       !contract ||
       !Number.isInteger(count) ||
@@ -902,7 +905,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
       const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
       payments.push({
         token: textOf(token),
-        nonce: bigOf(nonce),
+        nonce: u64Of(nonce),
         amount: bigOf(amount)
       });
     }
@@ -934,7 +937,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
       keys: [
         {
           token: textOf(args[0]),
-          nonce: bigOf(args[1]),
+          nonce: u64Of(args[1]),
           amount: bigOf(args[2])
         }
       ],

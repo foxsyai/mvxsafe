@@ -17,6 +17,7 @@ import { Address } from '@multiversx/sdk-core';
 import { codeHashOf } from './legacyCalls';
 import { api, networkName } from './network';
 import { textOf } from './text';
+import { u64Of } from './u64';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
 import { wireCall } from './wireCall';
 
@@ -293,7 +294,7 @@ const describeOnItself = async (
       const what = await tokenAmount(
         args[0],
         bytesToBigInt(args[2]),
-        bytesToBigInt(args[1])
+        u64Of(args[1])
       );
       const then =
         args.length > 4
@@ -304,14 +305,14 @@ const describeOnItself = async (
     case 'MultiESDTNFTTransfer': {
       // receiver, count, count times (token, nonce, amount), then optionally a call
       if (args.length < 2 || args[0].length !== 32) return null;
-      const count = Number(bytesToBigInt(args[1]));
+      const count = Number(u64Of(args[1]));
       if (!Number.isInteger(count) || count < 1 || args.length < 2 + count * 3)
         return null;
       const parts: string[] = [];
       for (let at = 0; at < count; at++) {
         const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
         parts.push(
-          await tokenAmount(token, bytesToBigInt(amount), bytesToBigInt(nonce))
+          await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
         );
       }
       const rest = args.slice(2 + count * 3);

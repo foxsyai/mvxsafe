@@ -10,6 +10,7 @@ import { formatUnits, readTokenMeta, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
 import { textOf } from './text';
+import { u64Of } from './u64';
 import {
   cancelGasNeed,
   entryIssues,
@@ -522,7 +523,7 @@ export const keyLeavingChecks = async ({
     after = textOf(args[4]);
     sent.push({
       token: textOf(args[0]),
-      nonce: bigOf(args[1]),
+      nonce: u64Of(args[1]),
       amount: bigOf(args[2])
     });
   } else if (
@@ -531,14 +532,14 @@ export const keyLeavingChecks = async ({
     args[0].length === 32
   ) {
     receiver = new Address(args[0]).toBech32();
-    const count = Number(bigOf(args[1]));
+    const count = Number(u64Of(args[1]));
     if (!Number.isInteger(count) || count < 1 || args.length < 2 + count * 3)
       return [];
     for (let at = 0; at < count; at++) {
       const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
       sent.push({
         token: textOf(token),
-        nonce: bigOf(nonce),
+        nonce: u64Of(nonce),
         amount: bigOf(amount)
       });
     }
