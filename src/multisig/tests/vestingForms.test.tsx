@@ -261,6 +261,30 @@ describe('Cancel a vesting', () => {
     );
   });
 
+  it('says when a key is for a vesting someone else created (FIN-CAL-02)', async () => {
+    mockKeys.current = [
+      { identifier: `${pin.cancelKey}-05`, nonce: 5, vesting: state },
+      {
+        identifier: `${pin.cancelKey}-06`,
+        nonce: 6,
+        vesting: { ...state, id: 8, creator: ALICE }
+      }
+    ];
+    render(
+      <CancelVestingForm
+        safe={SAFE}
+        signer={signer}
+        onProposed={() => undefined}
+      />
+    );
+    await act(async () => undefined);
+    const notes = screen.getAllByText(/not this safe/);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toBe(
+      `Created by ${ALICE}, not this safe: make sure it is the one you mean. `
+    );
+  });
+
   it('says when the safe holds no key', async () => {
     render(
       <CancelVestingForm
@@ -337,6 +361,49 @@ describe('the holdings', () => {
     expect(screen.getByText(/mvxvest cancel keys: 1/)).toBeInTheDocument();
     expect(screen.getByText(`${pin.cancelKey}-05`)).toBeInTheDocument();
     expect(screen.getByText(/vesting #7, "Grants", to/)).toBeInTheDocument();
+    expect(screen.queryByText(/not this safe/)).toBeNull();
+  });
+
+  it('say who created a vesting when it was not this safe (FIN-CAL-02)', async () => {
+    const { HeldCancelKeys } =
+      await import('components/Pending/HeldCancelKeys');
+    mockKeys.current = [
+      {
+        identifier: `${pin.cancelKey}-06`,
+        nonce: 6,
+        vesting: {
+          id: 8,
+          creator: ALICE,
+          beneficiary: BOB,
+          token: TOKEN,
+          total: 10n * UNIT,
+          schedule: trancheSchedule([
+            { time: Date.UTC(year, 4, 1) / 1000, amount: 10n * UNIT }
+          ]),
+          cancelable: true,
+          createdAt: 1,
+          claimNonce: 11,
+          cancelNonce: 6,
+          label: 'Grants',
+          claimed: 0n,
+          cancelledAt: 0,
+          vested: 0n,
+          claimable: 0n,
+          finalAmount: 0n,
+          refunded: 0n,
+          timestamp: 2
+        }
+      }
+    ];
+    render(
+      <ul>
+        <HeldCancelKeys safe={SAFE} nftCount={3} />
+      </ul>
+    );
+    await act(async () => undefined);
+    expect(screen.getByText(/not this safe/).closest('span')!.textContent).toBe(
+      ` (created by ${ALICE}, not this safe)`
+    );
   });
 
   it('read nothing when the safe holds no NFT', async () => {

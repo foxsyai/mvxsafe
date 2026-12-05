@@ -463,6 +463,14 @@ const inspectCancel = async (
       );
       continue;
     }
+    // A cancel key is a bearer NFT: anyone can create a look-alike vesting and
+    // send its key here (audit FIN-CAL-02, 5 Dec 2026).
+    if (vesting.creator !== safe)
+      checks.push(
+        warn(
+          `This safe did not create vesting #${vesting.id}: ${vesting.creator} did, and its cancel key was sent here. Anyone can create a vesting with any beneficiary and label, so make sure this is the one the board means to cancel.`
+        )
+      );
     const outcome = cancelOutcome(vesting);
     checks.push(
       ok(

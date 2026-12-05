@@ -147,7 +147,8 @@ export const CancelVestingForm = ({
       {keys && keys.length === 0 && (
         <p className={hint}>
           This safe holds no cancel key of mvxvest ({pin.cancelKey}). It gets
-          one for each cancelable vesting it creates.
+          one for each cancelable vesting it creates, and anyone can send it one
+          of theirs.
         </p>
       )}
       {keys && keys.length > 0 && (
@@ -182,6 +183,14 @@ export const CancelVestingForm = ({
                           {vesting.beneficiary}
                         </span>
                         : {amount(vesting.total, vesting.token)} in all.{' '}
+                        {vesting.creator !== safe && (
+                          <span className='text-[#FBBF24]'>
+                            Created by{' '}
+                            <span className='font-mono'>{vesting.creator}</span>
+                            , not this safe: make sure it is the one you
+                            mean.{' '}
+                          </span>
+                        )}
                         {vesting.cancelledAt > 0
                           ? 'Already cancelled.'
                           : outcome &&
