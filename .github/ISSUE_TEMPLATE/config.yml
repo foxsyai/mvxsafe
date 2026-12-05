@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security hole privately
+    url: https://github.com/foxsyai/mvxsafe/security/advisories/new
+    about: Never in a public issue. Only the maintainers see a private report.
+  - name: Questions and a chat
+    url: https://t.me/foxsyai
+    about: The community on Telegram.
