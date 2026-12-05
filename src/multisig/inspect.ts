@@ -38,6 +38,7 @@ import {
   keyLeavingChecks,
   VestingDetails
 } from './vestingCard';
+import { WireCall, wireCall } from './wireCall';
 
 export type Tone = 'ok' | 'warn' | 'bad';
 
@@ -92,6 +93,8 @@ export interface Inspection {
   perform: PerformPlan;
   /** The checks could not be run: the card says so and holds Sign. */
   failed?: boolean;
+  /** A check found what no board should sign: Sign and Carry it out stay held. */
+  hold?: boolean;
   /** For a vesting action: every vesting it creates, or the key it cancels with. */
   vesting?: VestingDetails;
 }
@@ -588,6 +591,30 @@ const storedActionBytes = (
 };
 
 /**
+ * A function name with "@" in it. The receiving node reads what follows the
+ * "@" as arguments, so the call it runs is not the one the name shows: a
+ * built-in can hide there and send the safe's tokens (audit FIN-CAL-01,
+ * 5 Dec 2026). mvxsafe's form never proposes one, and the card holds Sign.
+ */
+const hiddenArgumentsCheck = (wire: WireCall): Check => {
+  const called = visible(new TextDecoder().decode(wire.endpoint));
+  const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+  if (wire.unreadable) {
+    return {
+      tone: 'bad',
+      text: `Its function name has "@" in it, followed by ${count} that no node can read${called ? '' : ', and names no function'}. It would fail, or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+    };
+  }
+  const builtIn = PROTOCOL_BUILTINS.has(called)
+    ? ` ${called} is a built-in function of the network.`
+    : '';
+  return {
+    tone: 'bad',
+    text: `Its function name hides ${count} after "@". The network runs ${called} with them, as the sentence above says, not the name shown.${builtIn} mvxsafe never proposes such a name. Sign and Carry it out are held.`
+  };
+};
+
+/**
  * A call that leaves the safe: whom it goes to, whether it works when the safe
  * sends it, and the gas a perform gets from that.
  */
@@ -599,11 +626,17 @@ export const inspectCall = async (
   const to = asAddress(data?.to);
   const egld = toBigInt(data?.egld_amount) ?? 0n;
   const endpoint = bytesOf(data?.endpoint_name) ?? new Uint8Array(0);
-  const args: Uint8Array[] = (data?.arguments ?? []).map(
+  const storedArgs: Uint8Array[] = (data?.arguments ?? []).map(
     (arg: any) => bytesOf(arg) ?? new Uint8Array(0)
   );
   const hasFunction = endpoint.length > 0;
   const checks: Check[] = [];
+
+  // What the network runs, which is what every check below reads: a stored
+  // name with "@" in it carries arguments of its own (FIN-CAL-01, 5 Dec 2026).
+  const wire = wireCall(endpoint, storedArgs);
+  const args = wire.args;
+  if (wire.carried > 0) checks.push(hiddenArgumentsCheck(wire));
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
@@ -613,7 +646,7 @@ export const inspectCall = async (
   // A code replacement dressed as a call (audit UPG-01, 14 Oct 2026). Its code
   // cannot be checked against a release here, and a large one cannot even be
   // carried out: the stored action is too big ("storage decode error").
-  const called = new TextDecoder().decode(endpoint);
+  const called = new TextDecoder().decode(wire.endpoint);
   checks.push(...builtInChecks(called, to, safe));
   checks.push(...nestedBuiltInChecks(called, args));
   if (to === safe) checks.push(...selfCallChecks(called, egld));
@@ -627,14 +660,19 @@ export const inspectCall = async (
   const vesting = vestingCall
     ? await inspectVesting(vestingCall, safe, undefined, {
         egld,
-        actionBytes: storedActionBytes(endpoint, args, egld)
+        actionBytes: storedActionBytes(endpoint, storedArgs, egld)
       })
     : null;
   const pinnedVesting = Boolean(vesting?.details);
 
   let callNeed: bigint | null = null;
   if (to && hasFunction) {
-    const trial = await trialAsSafe(safe, to, egld, callData(endpoint, args));
+    const trial = await trialAsSafe(
+      safe,
+      to,
+      egld,
+      callData(endpoint, storedArgs)
+    );
     if (pinnedVesting && trial.how === 'unmeasured') {
       checks.push({
         tone: 'ok',
@@ -704,9 +742,10 @@ export const inspectCall = async (
       text: `A call to ${contract} needs about ${(Number(perform.need) / 1e6).toLocaleString('en-US')}M gas where it runs, so carrying this out is given that contract's default, ${perform.gasLimit.toLocaleString('en-US')}. With much less it runs out and the action is used up.`
     });
   }
+  const hold = wire.carried > 0 ? { hold: true } : {};
   return vesting?.details
-    ? { checks, perform, vesting: vesting.details }
-    : { checks, perform };
+    ? { checks, perform, vesting: vesting.details, ...hold }
+    : { checks, perform, ...hold };
 };
 
 /**

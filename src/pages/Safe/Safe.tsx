@@ -626,6 +626,9 @@ const SafeView = ({ address }: { address: string }) => {
       : listed;
     const checksWaiting = Boolean(listed.checksDue && !answer);
     const checksFailed = Boolean(answer?.failed);
+    // A check found what no board should sign, such as a function name that
+    // hides arguments after "@" (FIN-CAL-01, 5 Dec 2026). Discard stays.
+    const checksHold = Boolean(answer?.hold);
     const gas = performGas(action.perform, gasText[action.actionId]);
     // An upgrade whose code the API did not return: its hash would be
     // the API's word and its gas unknown, so it is neither signed nor
@@ -757,6 +760,7 @@ const SafeView = ({ address }: { address: string }) => {
                       cannotUpgrade ||
                       checksWaiting ||
                       checksFailed ||
+                      checksHold ||
                       held
                     }
                     onClick={() =>
@@ -783,6 +787,7 @@ const SafeView = ({ address }: { address: string }) => {
                     cannotUpgrade ||
                     checksWaiting ||
                     checksFailed ||
+                    checksHold ||
                     held ||
                     Boolean(gas.problem)
                   }

@@ -17,6 +17,7 @@ import { Address } from '@multiversx/sdk-core';
 import { codeHashOf } from './legacyCalls';
 import { api, networkName } from './network';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
+import { wireCall } from './wireCall';
 
 const DO_NOT_SIGN = 'Do not sign without checking it in the explorer.';
 
@@ -695,6 +696,26 @@ const describeCall = async (
 ): Promise<string> => {
   const { to, egld, endpoint, args } = readCall(data);
   if (!to || egld === null) return `Unreadable action. ${DO_NOT_SIGN}`;
+
+  // A name with "@" in it carries arguments of its own, and the network runs
+  // the call they make, which is what is said (audit FIN-CAL-01, 5 Dec 2026).
+  const wire = wireCall(endpoint, args);
+  if (wire.carried > 0) {
+    const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+    if (wire.unreadable) {
+      return `Unreadable call to ${to}: its function name has "@" in it, followed by ${count} that no node can read. ${DO_NOT_SIGN}`;
+    }
+    const real = await describeCall(
+      { ...data, endpoint_name: wire.endpoint, arguments: wire.args },
+      safe,
+      route
+    );
+    const said = real.endsWith(DO_NOT_SIGN)
+      ? real.slice(0, -DO_NOT_SIGN.length).trimEnd().replace(/\.$/, '')
+      : real;
+    return `${said}. Its function name hides ${count} after "@", and this is what the network runs; mvxsafe never proposes such a name. ${DO_NOT_SIGN}`;
+  }
+
   const name = decodeText(endpoint);
   const alsoEgld =
     egld > 0n ? `, sending ${formatUnits(egld, 18)} EGLD with it` : '';
