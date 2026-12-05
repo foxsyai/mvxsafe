@@ -52,11 +52,41 @@ const ANSWERS = new Set(['success', 'fail', 'invalid', 'pending']);
 const FINAL = new Set(['success', 'fail', 'invalid']);
 const HASH = /^[0-9a-f]{64}$/;
 
-/** "…[error signalled by smartcontract] [performAction]…[quorum has not been reached]" → its last part. */
+/** Hex as text, or '' when it is not readable text. */
+const textOfHex = (hex: string) => {
+  try {
+    const said = new TextDecoder('utf-8', { fatal: true }).decode(
+      Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16))
+    );
+    return /[\p{Cc}\p{Cf}\uFFFD]/u.test(said) ? '' : said.trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * What the nodes' reason says went wrong, or undefined. Its lines read
+ * "runtime.go:893 [what went wrong] [the function]", and the last line that
+ * has brackets holds the cause in its first: "[not enough gas] [performAction]"
+ * is "not enough gas", and the function, which a called contract may name, is
+ * never the reason. The other shape is a return code and the message behind
+ * it in hex, "…@04@<hex>@…": the message, never the hex (FIN-TXB-03, 5 Dec
+ * 2026).
+ */
 const reasonOf = (reason?: string) => {
-  const parts = [...String(reason ?? '').matchAll(/\[([^\]]+)\]/g)];
-  const said = parts.length ? parts[parts.length - 1][1] : String(reason ?? '');
-  return said.trim().slice(0, 200) || undefined;
+  const text = String(reason ?? '');
+  const lines = text.split('\n').filter((line) => /\[[^\]]+\]/.test(line));
+  if (lines.length) {
+    const first = lines[lines.length - 1].match(/\[([^\]]+)\]/)?.[1] ?? '';
+    return first.trim().slice(0, 200) || undefined;
+  }
+  for (const [, hex] of text.matchAll(
+    /@0[0-9a-c]@((?:[0-9a-f]{2})+)(?=@|$)/gi
+  )) {
+    const said = textOfHex(hex);
+    if (said) return said.slice(0, 200);
+  }
+  return undefined;
 };
 
 const fromNodes = async (hash: string): Promise<NetworkAnswer | null> => {
@@ -180,10 +210,15 @@ export const createSettler = ({
     errorMessage?: string
   ) => {
     written.set(sessionId, outcome);
+    // The app's own words lead, and the network's reason follows: a called
+    // contract's words never stand alone as the title (FIN-TXB-03).
+    const own = sessions()[sessionId]?.transactionsDisplayInfo?.errorMessage;
+    const title =
+      errorMessage && own ? `${own}: ${errorMessage}` : errorMessage;
     updateSessionStatus({
       sessionId,
       status: outcome,
-      ...(outcome === fail && errorMessage ? { errorMessage } : {})
+      ...(outcome === fail && title ? { errorMessage: title } : {})
     });
     // A finished toast closes itself after five seconds: one that said "timed
     // out" may be gone by now, and the answer that corrects it is shown again.

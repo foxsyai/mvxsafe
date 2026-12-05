@@ -234,7 +234,8 @@ describe('a toast sdk-dapp cannot settle', () => {
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('fails the toast with the contract’s own message', async () => {
+  // The app's own words lead, so a contract's never stand alone (FIN-TXB-03).
+  it('fails the toast with the app’s words, then the contract’s own message', async () => {
     const hash = newHash();
     const { sessionId, onSuccess, onFail } = newSession([hash]);
     refused();
@@ -248,7 +249,9 @@ describe('a toast sdk-dapp cannot settle', () => {
     clock += FIRST_LOOK_MS;
     await settler.tick();
     expect(statusOf(sessionId)).toBe('fail');
-    expect(session(sessionId).errorMessage).toBe('action does not exist');
+    expect(session(sessionId).errorMessage).toBe(
+      'Proposing failed: action does not exist'
+    );
     expect(session(sessionId).transactions[0].status).toBe('fail');
     expect(onFail).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
