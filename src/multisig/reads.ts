@@ -707,6 +707,64 @@ const listIds = (actions: PendingAction[]) => {
     : ids[0];
 };
 
+/** How many actions a check names one by one before it counts the rest. */
+const NAMED_AT_MOST = 12;
+
+/**
+ * The contract counts a pending action's signatures against the quorum of the
+ * moment. So lowering the quorum carries every pending action that already has
+ * the new number of signatures over it, and any board member or proposer can
+ * then carry those out at once, with no new signature. The card of the change
+ * names them (audit FIN-CON-01, proven on the contract, 5 Dec 2026).
+ */
+export const quorumLines = (
+  entry: PendingAction,
+  state: { quorum: number | null },
+  among: PendingAction[],
+  olderUnread: number
+): Check[] => {
+  const field = entry.data?.fields?.[0];
+  const next = Number(field?.toString?.() ?? field ?? NaN);
+  const quorum = state.quorum;
+  if (quorum === null || !Number.isFinite(next) || next >= quorum) return [];
+  const ready = among.filter(
+    (other) =>
+      other.actionId !== entry.actionId &&
+      !other.quorumReached &&
+      other.signerCount >= next
+  );
+  const lines: Check[] = [];
+  if (ready.length > 0) {
+    const named = ready
+      .slice(0, NAMED_AT_MOST)
+      .map(
+        (other) =>
+          `#${other.actionId} has ${other.signerCount} signature${other.signerCount === 1 ? '' : 's'}`
+      );
+    const more =
+      ready.length > NAMED_AT_MOST
+        ? `, and ${ready.length - NAMED_AT_MOST} more`
+        : '';
+    const them = ready.length > 1 ? 'them' : 'it';
+    lines.push({
+      tone: 'bad',
+      aboutSeats: true,
+      text:
+        `Lowering the signatures needed from ${quorum} to ${next} makes pending actions ready that are not ready today: ${named.join(', ')}${more}. ` +
+        `Once this is carried out, any board member or proposer can carry ${them} out at once, with no new signature. Read ${ready.length > 1 ? 'each of them' : 'it'} before signing this.`
+    });
+  }
+  // Signatures on an action nobody has read cannot be counted here.
+  if (olderUnread > 0) {
+    lines.push({
+      tone: 'warn',
+      aboutSeats: true,
+      text: `${olderUnread.toLocaleString('en-US')} older action numbers have not been read, so a signed action among them that this would make ready is not counted here. Load more before relying on this.`
+    });
+  }
+  return lines;
+};
+
 /**
  * A signature is kept against the signer's id, whatever role they hold later,
  * and the contract counts the ids on the board today. So a former member's old
@@ -730,6 +788,12 @@ const withSeatChecks = (
       ...listed,
       checks: listed.checks?.filter((check) => !check.aboutSeats)
     };
+    if (entry.name === 'ChangeQuorum') {
+      const lines = quorumLines(entry, state, among, olderUnread);
+      return lines.length > 0
+        ? { ...entry, checks: [...(entry.checks ?? []), ...lines] }
+        : entry;
+    }
     const who = entry.subject;
     if (!who) return entry;
     const others = among.filter((other) => other.actionId !== entry.actionId);
