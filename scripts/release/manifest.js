@@ -11,9 +11,14 @@
 // check from a clone with Node 22 and nothing installed.
 
 import {
+  createCipheriv,
+  createDecipheriv,
   createHash,
   createPrivateKey,
   createPublicKey,
+  KeyObject,
+  randomBytes,
+  scryptSync,
   sign as cryptoSign,
   verify as cryptoVerify
 } from 'node:crypto';
@@ -148,10 +153,123 @@ export const parseManifest = (bytes) => {
   return { ...manifest, files: sortedFiles(files) };
 };
 
-const ed25519Private = (pem, passphrase) => {
-  const key = createPrivateKey(passphrase ? { key: pem, passphrase } : pem);
-  if (key.asymmetricKeyType !== 'ed25519') throw new Error('the release key must be Ed25519');
+// --- the release key on disk ---------------------------------------------------
+//
+// The private key sealed with AES-256-GCM under a key that scrypt derives from
+// the passphrase: N 2^18, r 8, p 1, so every guess at a copied file costs about
+// 256 MiB and most of a second. The PKCS#8 encryption Node writes costs 2,048
+// PBKDF2 rounds a guess (ops review of 5 Dec 2026). The public half is kept in
+// the clear, so a release checks it is the right key before the build and asks
+// for the passphrase only after it.
+
+const KEY_LABEL = 'MVXSAFE RELEASE KEY';
+export const KEY_SCRYPT = Object.freeze({ N: 2 ** 18, r: 8, p: 1 });
+export const MIN_PASSPHRASE = 16;
+
+const derive = (passphrase, salt, { N, r, p }) =>
+  scryptSync(passphrase.normalize('NFC'), salt, 32, { N, r, p, maxmem: 2 * 128 * N * r + (1 << 20) });
+
+const toEd25519Private = (key) => {
+  const object = key instanceof KeyObject ? key : createPrivateKey(key);
+  if (object.type !== 'private' || object.asymmetricKeyType !== 'ed25519') {
+    throw new Error('the release key must be Ed25519');
+  }
+  return object;
+};
+
+/** The key file's text: the private key sealed under the passphrase, the public half in the clear. */
+export const sealKey = (privateKey, passphrase, params = KEY_SCRYPT) => {
+  if (typeof passphrase !== 'string' || passphrase.length < MIN_PASSPHRASE) {
+    throw new Error(`the passphrase must have at least ${MIN_PASSPHRASE} characters`);
+  }
+  const key = toEd25519Private(privateKey);
+  const publicDer = createPublicKey(key).export({ type: 'spki', format: 'der' });
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', derive(passphrase, salt, params), iv);
+  cipher.setAAD(Buffer.concat([Buffer.from(KEY_LABEL), publicDer]));
+  const data = Buffer.concat([cipher.update(key.export({ type: 'pkcs8', format: 'der' })), cipher.final()]);
+  const body = {
+    format: 1,
+    kdf: 'scrypt',
+    N: params.N,
+    r: params.r,
+    p: params.p,
+    salt: salt.toString('base64'),
+    cipher: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: data.toString('base64'),
+    public: publicDer.toString('base64')
+  };
+  const lines = Buffer.from(JSON.stringify(body)).toString('base64').match(/.{1,64}/g);
+  return `-----BEGIN ${KEY_LABEL}-----\n${lines.join('\n')}\n-----END ${KEY_LABEL}-----\n`;
+};
+
+export const isSealedKey = (text) => String(text).includes(`-----BEGIN ${KEY_LABEL}-----`);
+
+const readSealed = (text) => {
+  const match = new RegExp(`-----BEGIN ${KEY_LABEL}-----([A-Za-z0-9+/=\\s]+)-----END ${KEY_LABEL}-----`).exec(String(text));
+  let body;
+  try {
+    body = JSON.parse(Buffer.from(match[1].replace(/\s+/g, ''), 'base64').toString('utf8'));
+  } catch {
+    throw new Error('the key file is not a sealed release key');
+  }
+  const { format, kdf, N, r, p, cipher } = body ?? {};
+  if (
+    format !== 1 ||
+    kdf !== 'scrypt' ||
+    cipher !== 'aes-256-gcm' ||
+    !Number.isInteger(N) ||
+    N < 2 ** 14 ||
+    N > 2 ** 22 ||
+    (N & (N - 1)) !== 0 ||
+    r !== 8 ||
+    !Number.isInteger(p) ||
+    p < 1 ||
+    p > 4
+  ) {
+    throw new Error('the key file is sealed in a way this tool does not read');
+  }
+  return body;
+};
+
+/** The public half of a sealed key, read without the passphrase. */
+export const sealedPublicPem = (text) =>
+  createPublicKey({ key: Buffer.from(readSealed(text).public, 'base64'), format: 'der', type: 'spki' })
+    .export({ type: 'spki', format: 'pem' })
+    .toString();
+
+/** The private key of a sealed key file. Throws on a wrong passphrase or a changed file. */
+export const openKey = (text, passphrase) => {
+  const body = readSealed(text);
+  const publicDer = Buffer.from(body.public, 'base64');
+  let der;
+  try {
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      derive(String(passphrase), Buffer.from(body.salt, 'base64'), body),
+      Buffer.from(body.iv, 'base64')
+    );
+    decipher.setAAD(Buffer.concat([Buffer.from(KEY_LABEL), publicDer]));
+    decipher.setAuthTag(Buffer.from(body.tag, 'base64'));
+    der = Buffer.concat([decipher.update(Buffer.from(body.data, 'base64')), decipher.final()]);
+  } catch {
+    throw new Error('the passphrase does not open the release key');
+  }
+  const key = toEd25519Private(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }));
+  if (!createPublicKey(key).export({ type: 'spki', format: 'der' }).equals(publicDer)) {
+    throw new Error('the key file has been changed: its two halves do not belong together');
+  }
   return key;
+};
+
+/** A private key object, a sealed key file with its passphrase, or a plain PEM (a throwaway key). */
+const ed25519Private = (key, passphrase) => {
+  if (key instanceof KeyObject) return toEd25519Private(key);
+  if (isSealedKey(key)) return openKey(key, passphrase);
+  return toEd25519Private(passphrase ? { key, passphrase } : key);
 };
 
 const ed25519Public = (pem) => {
@@ -161,8 +279,8 @@ const ed25519Public = (pem) => {
 };
 
 /** The signature of the manifest's bytes, in base64. */
-export const signManifest = (bytes, privatePem, passphrase) =>
-  cryptoSign(null, Buffer.from(bytes), ed25519Private(privatePem, passphrase)).toString('base64');
+export const signManifest = (bytes, privateKey, passphrase) =>
+  cryptoSign(null, Buffer.from(bytes), ed25519Private(privateKey, passphrase)).toString('base64');
 
 /** True only for an Ed25519 signature of exactly these bytes by this key. */
 export const verifyManifest = (bytes, signature, publicPem) => {

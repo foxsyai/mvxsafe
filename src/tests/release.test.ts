@@ -4,16 +4,27 @@
 // The signed release (scripts/release): a manifest of every file of the built
 // mainnet site, signed with the maintainers' Ed25519 key, which anyone can
 // check against what mvxsafe.io serves.
+import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   compareSite,
   hashTree,
+  KEY_SCRYPT,
   keyFingerprint,
   manifestBytes,
+  openKey,
   parseManifest,
+  sealedPublicPem,
+  sealKey,
   signManifest,
   verifyManifest
 } from '../../scripts/release/manifest.js';
@@ -149,31 +160,86 @@ describe('the signature', () => {
     ).toBe(false);
   });
 
-  it('signs with a key kept under a passphrase', () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const locked = privateKey
-      .export({
-        type: 'pkcs8',
-        format: 'pem',
-        cipher: 'aes-256-cbc',
-        passphrase: 'a long passphrase'
-      })
-      .toString();
-    const bytes = manifestBytes(good());
-    const signature = signManifest(bytes, locked, 'a long passphrase');
-    const publicPem = publicKey
-      .export({ type: 'spki', format: 'pem' })
-      .toString();
-    expect(verifyManifest(bytes, signature, publicPem)).toBe(true);
-    expect(() => signManifest(bytes, locked, 'the wrong one')).toThrow();
-  });
-
   it('names a key by a fingerprint anyone can compare', () => {
     const maintainers = keys();
     const print = keyFingerprint(maintainers.publicPem);
     expect(print).toMatch(/^SHA256:[0-9a-f]{4}( [0-9a-f]{4}){15}$/);
     expect(keyFingerprint(maintainers.publicPem)).toBe(print);
     expect(keyFingerprint(keys().publicPem)).not.toBe(print);
+  });
+});
+
+describe('the release key on disk', () => {
+  // Cheap parameters for the test; keygen always seals with KEY_SCRYPT.
+  const FAST = { N: 2 ** 14, r: 8, p: 1 } as const;
+  const PASS = 'five random words go here';
+
+  it('is sealed with scrypt at 2^18, which costs every guess about 256 MiB', () => {
+    expect(KEY_SCRYPT).toEqual({ N: 2 ** 18, r: 8, p: 1 });
+  });
+
+  it('signs once opened with its passphrase, and tells its public half without it', () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const publicPem = publicKey
+      .export({ type: 'spki', format: 'pem' })
+      .toString();
+    const sealed = sealKey(privateKey, PASS, FAST);
+    expect(sealed).toMatch(/^-----BEGIN MVXSAFE RELEASE KEY-----\n/);
+    expect(sealed).not.toMatch(/PRIVATE KEY/);
+    expect(sealedPublicPem(sealed)).toBe(publicPem);
+    const bytes = manifestBytes(good());
+    expect(
+      verifyManifest(bytes, signManifest(bytes, sealed, PASS), publicPem)
+    ).toBe(true);
+    expect(
+      verifyManifest(
+        bytes,
+        signManifest(bytes, openKey(sealed, PASS)),
+        publicPem
+      )
+    ).toBe(true);
+  });
+
+  it('refuses a wrong passphrase, a short one, and a file whose halves were swapped', () => {
+    const one = generateKeyPairSync('ed25519');
+    const other = generateKeyPairSync('ed25519');
+    const sealed = sealKey(one.privateKey, PASS, FAST);
+    expect(() => openKey(sealed, 'not the passphrase at all')).toThrow(
+      'the passphrase does not open the release key'
+    );
+    expect(() => sealKey(one.privateKey, 'too short', FAST)).toThrow(
+      /at least 16 characters/
+    );
+    // The public half of another key put in: the sealed part no longer opens.
+    const body = (text: string) =>
+      JSON.parse(
+        Buffer.from(
+          text.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, ''),
+          'base64'
+        ).toString()
+      );
+    const swapped = {
+      ...body(sealed),
+      public: body(sealKey(other.privateKey, PASS, FAST)).public
+    };
+    const forged = `-----BEGIN MVXSAFE RELEASE KEY-----\n${Buffer.from(JSON.stringify(swapped)).toString('base64')}\n-----END MVXSAFE RELEASE KEY-----\n`;
+    expect(() => openKey(forged, PASS)).toThrow();
+  });
+
+  it('keygen never writes the real key without a passphrase', () => {
+    const home = mkdtempSync(join(tmpdir(), 'release-home-'));
+    try {
+      const run = spawnSync(
+        process.execPath,
+        ['scripts/release/release.mjs', 'keygen', '--no-passphrase'],
+        { env: { ...process.env, HOME: home }, encoding: 'utf8' }
+      );
+      expect(run.status).toBe(1);
+      expect(run.stderr).toMatch(/the release key always has a passphrase/);
+      expect(existsSync(join(home, '.config'))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

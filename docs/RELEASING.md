@@ -14,8 +14,11 @@ The tool is `scripts/release/release.mjs`. It runs on a maintainer's own compute
 ## The release key (once)
 
 1. In your own terminal: `node scripts/release/release.mjs keygen`. It asks for a passphrase twice (at
-   least 12 characters) and writes the private half to `~/.config/mvxsafe/release-key.pem`, readable only
-   by you. It refuses to replace a key that is already there.
+   least 16 characters; five random words are good) and writes the private half to
+   `~/.config/mvxsafe/release-key.pem`, readable only by you. The file holds it sealed with AES-256-GCM
+   under a key that scrypt derives from the passphrase (N 2^18, r 8, p 1), so every guess at a copied file
+   costs about 256 MiB and most of a second; its public half is kept in the clear. It refuses to replace a
+   key that is already there.
 2. The private half stays on that computer, with one offline backup. It never reaches GitHub, CI, a
    server, a chat or an AI session. Type the passphrase yourself, at every release.
 3. The tool prints the public half and its fingerprint. The public half goes into `release-key.pub`, the
@@ -33,7 +36,9 @@ The tool is `scripts/release/release.mjs`. It runs on a maintainer's own compute
    1,500 characters, for the people who use the site, not for developers.
 5. **Build and sign.** `node scripts/release/release.mjs build X.Y.Z --notes notes.txt`. It builds the
    tag's mainnet site in a fresh checkout (`pnpm install --frozen-lockfile`, `pnpm build-mainnet`),
-   writes the manifest, asks for the passphrase and signs. The files land in `~/mvxsafe-releases/vX.Y.Z/`,
+   writes the manifest, and only then asks for the passphrase and signs: the passphrase is not in memory
+   while the build runs. Before the build it checks, from the key's public half, that the key is the one
+   the tag holds. The files land in `~/mvxsafe-releases/vX.Y.Z/`,
    outside the repository, since `deploy.sh` refuses a tree with stray files.
 6. **Check it against the live site.** `node scripts/release/verify.mjs --dir ~/mvxsafe-releases/vX.Y.Z`
    must end with `OK`. If files differ, do not publish: either the site is not on that commit, or the
@@ -54,6 +59,7 @@ Every deploy to mainnet after that should be a release too: a site that no relea
 | A tag that does not exist, is not on `origin/main`, or whose `package.json` holds another version | The release is the tag, as `main` holds it. |
 | A tag without `release-key.pub` | Nobody could check that release. |
 | A key other than the one the tag holds | The signature would not verify for anyone. |
+| A key file sealed the old way (PKCS#8), and `--no-passphrase` for the real key | A copied key file must cost real work per guess. |
 | A build whose `version.txt` is not the tag's commit and `mainnet` | It would not be the site the tag describes. |
 | Output inside the repository | `deploy.sh` refuses a tree with stray files. |
 | Notes that are empty or longer than 1,500 characters | They are read by the people who use the site. |

@@ -1,10 +1,12 @@
 // The maintainers' side of a signed release (docs/RELEASING.md). Run on a
 // maintainer's own computer, never in CI:
 //
-//   node scripts/release/release.mjs keygen [--no-passphrase] [--key <file>]
+//   node scripts/release/release.mjs keygen [--key <file>]
 //       makes the release key once. The private half goes to <file> (default
-//       ~/.config/mvxsafe/release-key.pem, readable only by you) and is never
-//       printed. The public half is printed: it goes into release-key.pub.
+//       ~/.config/mvxsafe/release-key.pem, readable only by you), sealed under a
+//       passphrase with scrypt, and is never printed. The public half is
+//       printed: it goes into release-key.pub. (--no-passphrase makes a
+//       throwaway key for trying the tool, and only with --key elsewhere.)
 //
 //   node scripts/release/release.mjs build <version> --notes <file> [--key <file>] [--out <dir>]
 //       builds the mainnet site from the tag v<version> in a clean checkout,
@@ -15,7 +17,7 @@
 // The private key never leaves the machine and never goes to GitHub.
 
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -32,16 +34,21 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import {
   MAX_NOTES_CHARS,
+  MIN_PASSPHRASE,
   REPOSITORY,
   RELEASE_NAME,
   RELEASE_NETWORK,
   RELEASE_SITE,
   archiveName,
   hashTree,
+  isSealedKey,
   keyFingerprint,
   manifestBytes,
   parseManifest,
+  openKey,
   parseVersion,
+  sealKey,
+  sealedPublicPem,
   sha256,
   signManifest,
   verifyManifest
@@ -67,6 +74,12 @@ const askHidden = (question) =>
     prompt._writeToOutput = (text) => {
       if (text.startsWith(question)) process.stdout.write(question);
     };
+    // ^C at the prompt stops the run, and the build's clean-up still runs.
+    prompt.on('SIGINT', () => {
+      prompt.close();
+      process.stdout.write('\n');
+      failed(new Error('interrupted'));
+    });
     prompt.question(question, (answer) => {
       prompt.close();
       process.stdout.write('\n');
@@ -74,34 +87,40 @@ const askHidden = (question) =>
     });
   });
 
-const isEncrypted = (pem) => /ENCRYPTED/.test(pem);
+const spkiPem = (key) => createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
 
-const publicHalf = (privatePem, passphrase) =>
-  createPublicKey(createPrivateKey(passphrase ? { key: privatePem, passphrase } : privatePem))
-    .export({ type: 'spki', format: 'pem' })
-    .toString();
+/** The public half of a key file, read without its passphrase. */
+const publicOfKeyFile = (text) => {
+  if (isSealedKey(text)) return sealedPublicPem(text);
+  if (/ENCRYPTED/.test(text)) {
+    throw new Error('this key file is sealed the old way (PKCS#8, 2,048 PBKDF2 rounds): make the key again with this keygen');
+  }
+  return spkiPem(text);
+};
 
 const keygen = async (options) => {
   const file = resolve(options.key ?? DEFAULT_KEY_FILE);
   if (existsSync(file)) {
     throw new Error(`${file} already exists: a release key is made once. Move it away first if you really mean to replace it.`);
   }
+  if (options.noPassphrase && file === resolve(DEFAULT_KEY_FILE)) {
+    throw new Error('the release key always has a passphrase: --no-passphrase is for a throwaway key, with --key elsewhere');
+  }
   let passphrase;
   if (!options.noPassphrase) {
-    passphrase = await askHidden('A passphrase for the release key (asked at every release): ');
-    if (passphrase.length < 12) throw new Error('use at least 12 characters, or --no-passphrase');
+    passphrase = await askHidden(
+      `A passphrase for the release key, asked at every release (at least ${MIN_PASSPHRASE} characters; five random words are good): `
+    );
+    if (passphrase.length < MIN_PASSPHRASE) throw new Error(`use at least ${MIN_PASSPHRASE} characters`);
     if ((await askHidden('Again: ')) !== passphrase) throw new Error('the two do not match');
   }
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  const privatePem = privateKey
-    .export(
-      passphrase
-        ? { type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase }
-        : { type: 'pkcs8', format: 'pem' }
-    )
-    .toString();
+  if (passphrase) console.log('Sealing the key (scrypt, about a second)...');
+  const keyText = passphrase
+    ? sealKey(privateKey, passphrase)
+    : privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(file, privatePem, { mode: 0o600, flag: 'wx' });
+  writeFileSync(file, keyText, { mode: 0o600, flag: 'wx' });
   const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   console.log(`The private key is in ${file}, readable only by you. Keep one offline backup.`);
   console.log('Never put it on GitHub, in CI, on a server, in a chat or in an AI session.\n');
@@ -183,9 +202,10 @@ const build = async (version, options) => {
 
   const { tag, commit, keyPem, time } = checkTag(version);
   const keyFile = resolve(options.key ?? DEFAULT_KEY_FILE);
-  const privatePem = readFileSync(keyFile, 'utf8');
-  const passphrase = isEncrypted(privatePem) ? await askHidden('The release key passphrase: ') : undefined;
-  if (publicHalf(privatePem, passphrase) !== createPublicKey(keyPem).export({ type: 'spki', format: 'pem' }).toString()) {
+  const keyText = readFileSync(keyFile, 'utf8');
+  // Checked before the build, from the public half; the passphrase is asked
+  // only after the build, so it is not in memory while the build runs.
+  if (publicOfKeyFile(keyText) !== spkiPem(keyPem)) {
     throw new Error(`this key is not the one ${tag} holds in release-key.pub`);
   }
 
@@ -235,7 +255,10 @@ const build = async (version, options) => {
     };
     const bytes = manifestBytes(manifest);
     parseManifest(bytes);
-    const signature = signManifest(bytes, privatePem, passphrase);
+    const privateKey = isSealedKey(keyText)
+      ? openKey(keyText, await askHidden('The release key passphrase: '))
+      : keyText;
+    const signature = signManifest(bytes, privateKey);
     if (!verifyManifest(bytes, signature, keyPem)) throw new Error('the signature does not verify with release-key.pub');
     writeFileSync(join(out, 'release.json'), bytes);
     writeFileSync(join(out, 'release.json.sig'), signature + '\n');
@@ -266,7 +289,7 @@ const main = async () => {
   } else if (command === 'build' && rest[0] && !rest[0].startsWith('--')) {
     await build(rest[0], { notes: option('--notes'), key: option('--key'), out: option('--out') });
   } else {
-    console.log('node scripts/release/release.mjs keygen [--no-passphrase] [--key <file>]');
+    console.log('node scripts/release/release.mjs keygen [--key <file>]');
     console.log('node scripts/release/release.mjs build <version> --notes <file> [--key <file>] [--out <dir>]');
     process.exit(2);
   }
