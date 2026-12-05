@@ -24,3 +24,4 @@ export {
   updateTransactionStatus
 } from '@multiversx/sdk-dapp/out/store/actions/transactions/transactionsActions';
 export { logoutAction } from '@multiversx/sdk-dapp/out/store/actions/sharedActions/sharedActions';
+export { setAccountNonce } from '@multiversx/sdk-dapp/out/store/actions/account/accountActions';

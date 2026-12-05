@@ -18,6 +18,7 @@ import {
   addTransactionToast,
   getCallbacks,
   getStore,
+  setAccountNonce,
   updateSessionStatus,
   updateTransactionStatus
 } from 'lib/sdkDapp/sdkDapp.helpers';
@@ -156,6 +157,8 @@ interface Watch {
   done: boolean;
   sawTimedOut: boolean;
   errorMessage?: string;
+  /** The nodes or the API knew at least one of its transactions. */
+  heard?: boolean;
 }
 
 const monotonic = () =>
@@ -239,12 +242,38 @@ export const createSettler = ({
     }
   };
 
+  /**
+   * A session asked about until the settler gave up, which neither the nodes
+   * nor the API ever knew: its nonce is free again. sdk-dapp signs at one more
+   * than the highest nonce of any session it holds, or its stored nonce, or
+   * the chain's, whichever is highest, so one lost transaction left every
+   * later one from this tab signed ahead of the chain, waiting in the pool to
+   * run when anything filled the gap (FIN-TXB-04, 5 Dec 2026). Its nonces are
+   * taken out of the session and the stored nonce goes back to the first of
+   * them: the chain's nonce and every other session still count.
+   */
+  const letGoOfNonces = (sessionId: string) => {
+    const session = sessions()[sessionId];
+    const nonces = (session?.transactions ?? [])
+      .map(({ nonce }) => Number(nonce))
+      .filter((nonce) => Number.isSafeInteger(nonce) && nonce > 0);
+    if (!session || nonces.length === 0) return;
+    for (const transaction of session.transactions) {
+      updateTransactionStatus({
+        sessionId,
+        transaction: { ...transaction, nonce: 0 }
+      });
+    }
+    setAccountNonce(Math.min(...nonces));
+  };
+
   /** `last`: the final look at a session taken back to processing. */
   const look = async (sessionId: string, watch: Watch, last = false) => {
     watch.looking = true;
     try {
       const asked = unsettled(sessions()[sessionId]);
       const answers = await Promise.all(asked.map(({ hash }) => read(hash)));
+      if (answers.some((answer) => answer !== null)) watch.heard = true;
       const session = sessions()[sessionId];
       const before = String(session?.status ?? '');
       // Cleared, or settled by sdk-dapp meanwhile: its answer stands.
@@ -277,6 +306,7 @@ export const createSettler = ({
         // Taken back to processing and never finished: as sdk-dapp had it.
         watch.done = true;
         if (before === PROCESSING) write(sessionId, timedOut);
+        if (!watch.heard) letGoOfNonces(sessionId);
         return;
       }
       // sdk-dapp gave up, but the network holds the transaction and is still
@@ -325,7 +355,11 @@ export const createSettler = ({
       }
       if (old || at - watch.firstSeen >= GIVE_UP_MS) {
         if (status === PROCESSING) looks.push(look(sessionId, watch, true));
-        else watch.done = true;
+        else {
+          watch.done = true;
+          // Old: history from before this page, not a give-up of its own.
+          if (!old && !watch.heard) letGoOfNonces(sessionId);
+        }
         continue;
       }
       if (at >= watch.nextLook) looks.push(look(sessionId, watch));
