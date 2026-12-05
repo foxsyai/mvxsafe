@@ -8,6 +8,7 @@ import {
   TransactionsDisplayInfoType
 } from 'lib';
 import { GUARDIAN_GAS } from 'multisig/gas';
+import { LOST_ANSWER } from 'multisig/lostAnswer';
 import { api } from 'multisig/network';
 import { nextSend } from './sends';
 
@@ -143,9 +144,7 @@ export const signOnly = async (transactions: Transaction[]) => {
 
 /** The request ended without the network's answer, which is no answer at all. */
 export const isLostAnswer = (failure: unknown) =>
-  /timeout|timed out|network ?error|failed to fetch|socket hang up|ECONN/i.test(
-    String((failure as any)?.message ?? failure ?? '')
-  );
+  LOST_ANSWER.test(String((failure as any)?.message ?? failure ?? ''));
 
 const hashOf = (transaction: Transaction) =>
   new TransactionComputer().computeTransactionHash(transaction);

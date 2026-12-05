@@ -1,4 +1,5 @@
 import { GasError } from './gas';
+import { LOST_ANSWER } from './lostAnswer';
 
 // Turning what a wallet throws into something a person can act on.
 // A wallet can fail in three different ways and they need different answers, so
@@ -22,11 +23,7 @@ export const explainWalletFailure = (
     )
   )
     return 'You refused it in your wallet, nothing was sent.';
-  if (
-    /timeout|timed out|failed to fetch|network ?error|socket hang up/i.test(
-      message
-    )
-  )
+  if (LOST_ANSWER.test(message))
     return `${what} may still have gone through: the network's answer was lost. The page reads the chain again by itself; check it before trying again.`;
   if (
     /session|topic|relay|connection closed|disconnected|no matching key|expired/i.test(
