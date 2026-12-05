@@ -180,6 +180,7 @@ export declare const batchActionBytes: (input: {
   entries: NewVesting[];
   facts: VestingFacts;
 }) => number;
+export declare const asyncDataBytesOf: (parts: Uint8Array[]) => number;
 export declare const actionBytesOf: (
   to: string,
   egld: bigint,

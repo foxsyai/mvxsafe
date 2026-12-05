@@ -78,7 +78,9 @@ test('a proposer, who may carry it out, sees the gas and carries it out with the
   await renderSafe(SAFE);
   expect(screen.getByText('Carry it out')).toBeTruthy();
   const gas = screen.getByLabelText('Gas for action 5');
-  fireEvent.change(gas, { target: { value: '40000000' } });
+  // Above the upgrade's floor, which since VM hardening v1 (3 Dec 2026)
+  // includes the charge on the code the safe sends out.
+  fireEvent.change(gas, { target: { value: '90000000' } });
   await act(async () => {
     fireEvent.click(screen.getByText('Carry it out'));
   });
@@ -86,6 +88,6 @@ test('a proposer, who may carry it out, sees the gas and carries it out with the
     expect.anything(),
     SAFE,
     5,
-    40000000n
+    90000000n
   );
 });

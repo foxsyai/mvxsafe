@@ -109,15 +109,31 @@ import the same file.
   budget:
 
   ```
-  7.5M (the safe's own part)  +  1.2 × the call's need  +  7M (the callback's lock, calls only)
+  7.5M (the safe's own part)  +  the charge on the call's data  +  1.2 × the call's need
+    +  7M (the callback's lock, calls only)
   ```
+
+  **The charge on the call's data** is new with VM hardening v1, live on mainnet since epoch 2313
+  (3 Dec 2026) and on devnet since epoch 7040 (mx-chain-vm-go v1.5.54, `RegisterLegacyAsyncCall`).
+  The safe's shard charges 1,000 gas (PersistPerByte) for every byte of an async call's data past
+  the first 256. An upgrade from source sends `upgradeContract@<code>@<metadata>`, so about
+  2,000 gas for every byte of code: 58.7M for mvxvest's 29,464 bytes. Without it the October
+  budget ran out in the safe, and a budget between about 70M and 79M passed the safe's part, used
+  the action up and left too little for the upgrade (mvxvest's sixth audit, 5 Dec 2026, on the
+  node's own VM). The card refuses a figure under what an upgrade needs.
+
+  A **transfer-execute** to another shard is charged for all of its call data, after the gas it
+  forwards, out of the 0.3M the multisig keeps for itself. A long call that way fails whole
+  whatever gas it is given, so the card marks one over 150 bytes in amber. mvxsafe proposes calls
+  as async calls, which do not have this limit.
 
   | Action | Need | Budget | Measured floor |
   |---|---|---|---|
   | EGLD to a wallet | 50,000 | **7.6M** | ~5.6M |
   | A token to a wallet | 331,000 (fixed built-in cost) | **14.9M** | ~13.3M |
   | `setFee`, `pauseCreation`… | tried as the safe: ~3.9M | **19.2M** | ~16.4M |
-  | Upgrade to mvxvest's 26,540 bytes | 300 × bytes + 1M = 9.0M | **25.3M** | ~20.5M |
+  | Upgrade to mvxvest's 26,540 bytes (since 3 Dec 2026) | 300 × bytes + 1M = 9.0M, plus 52.8M for its data | **78.1M** | 76.3M, refused under it |
+  | Upgrade to mvxvest's 29,464 bytes (since 3 Dec 2026) | 9.8M, plus 58.7M for its data | **85.1M** | 83.0M, refused under it |
   | A call that could not be tried | 10M by default, said as such | 26.5M | none |
   | A call to the ESDT system contract, or creating a delegation contract, that could not be tried | 50.5M by default, said as such | 75.1M | none; under 65M is refused |
 
@@ -137,7 +153,8 @@ import the same file.
 Measured on devnet with the rehearsal below:
 
 1. **An upgrade needs about 8.3M where it runs, not 88M.** The upgrade's async call carries the
-   whole code (53,238 characters) but its size is not charged as data. With 112.5M forwarded, the
+   whole code (53,238 characters) but its size was not charged as data in October. It is now,
+   in the safe's shard, since VM hardening v1 (see above). With 112.5M forwarded, the
    contract used 8,264,045 and sent the rest back (`18ac094d…`). With 16.7M forwarded it used the
    same (`f2fc033b…`). Upgrades to a different build and back with 23.3M changed the code hash
    each time (`b91b6190…`, `778cc307…`). The handoff's 118.5M works, at about five times the

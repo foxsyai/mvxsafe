@@ -375,10 +375,14 @@ export const UpgradeForm = ({
       {plan && !plan.simulate && (
         <p className='mt-3 text-xs text-[#6B7280]'>
           Carrying it out will be given {millions(plan.gasLimit)} gas:{' '}
-          {millions(plan.parts.safe)} for the safe, {millions(plan.parts.call)}{' '}
-          for the upgrade, {millions(plan.parts.callback)} for the callback .
-          About {(Number(feeOf(plan.gasLimit, 16)) / 1e18).toFixed(4)} EGLD,
-          paid by whoever carries it out.
+          {millions(plan.parts.safe)} for the safe,{' '}
+          {plan.parts.data > 0n
+            ? `${millions(plan.parts.data)} for the network's charge on the code it sends out, `
+            : ''}
+          {millions(plan.parts.call)} for the upgrade,{' '}
+          {millions(plan.parts.callback)} for the callback. About{' '}
+          {(Number(feeOf(plan.gasLimit, 16)) / 1e18).toFixed(4)} EGLD, paid by
+          whoever carries it out.
         </p>
       )}
 

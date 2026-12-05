@@ -24,7 +24,7 @@ import {
   VariadicValue
 } from '@multiversx/sdk-core';
 import mvxvestAbiJson from '../abi/mvxvest.abi.json' with { type: 'json' };
-import { MAX_GAS, performBudget } from './gas.js';
+import { asyncDataGas, CALLBACK_GAS, MAX_GAS, performBudget } from './gas.js';
 import {
   legacyAbi,
   MAX_ARGUMENT_BYTES,
@@ -744,12 +744,23 @@ export const vestingProblem = ({
       cancelable,
       feesPaid: payment.tokenFee > 0n || payment.egldFee > 0n,
       actionBytes: actionBytesOf(to, 0n, parts)
-    })
+    }),
+    CALLBACK_GAS,
+    asyncDataGas(asyncDataBytesOf(parts))
   );
   if (budget > MAX_GAS)
     return `Carrying this batch out would need ${budget.toLocaleString('en-US')} gas, more than one transaction may use. Split it into smaller batches.`;
   return '';
 };
+
+/**
+ * The data the safe's call carries out, as the contract sends it: the function,
+ * then each argument as "@" and its hex. Charged by the byte since VM
+ * hardening v1 (3 Dec 2026, gas.js).
+ */
+export const asyncDataBytesOf = (parts) =>
+  parts[0].length +
+  parts.slice(1).reduce((sum, part) => sum + 1 + 2 * part.length, 0);
 
 /**
  * The bytes the safe stores for a call action: its receiver, its EGLD, then

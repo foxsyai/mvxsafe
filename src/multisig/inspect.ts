@@ -21,10 +21,12 @@ import {
 } from './describe';
 import {
   GasError,
+  MAX_GAS,
   measureCall,
   MeasuredHow,
   performPlan,
-  PerformPlan
+  PerformPlan,
+  TRANSFER_EXECUTE_DATA_LIMIT
 } from './gas';
 import {
   isSystemContract,
@@ -125,7 +127,7 @@ export const inspectUpgrade = async (
   fields: any[],
   safe: string
 ): Promise<Inspection> => {
-  const [targetValue, , sourceValue, metadataValue] = fields;
+  const [targetValue, , sourceValue, metadataValue, argValues] = fields;
   const target = asAddress(targetValue);
   const source = asAddress(sourceValue);
   const flags = metadataOf(metadataValue);
@@ -316,6 +318,21 @@ export const inspectUpgrade = async (
     });
   }
 
+  // The code travels as the call's data, charged in the safe's shard since VM
+  // hardening v1 (3 Dec 2026): a source too large for one transaction can no
+  // longer be upgraded to from a safe.
+  const upgradePlan = performPlan({
+    name: 'SCUpgradeFromSource',
+    codeBytes: sourceFacts?.codeBytes || undefined,
+    metadataBytes: bytesOf(metadataValue)?.length ?? 2,
+    argBytes: (argValues ?? []).map((arg: any) => bytesOf(arg)?.length ?? 0)
+  });
+  if (!upgradePlan.simulate && upgradePlan.gasLimit > MAX_GAS) {
+    checks.push({
+      tone: 'bad',
+      text: `The source's code is too large to upgrade to from a safe: the network charges the safe for every byte of it, and carrying this out would need ${upgradePlan.gasLimit.toLocaleString('en-US')} gas, more than one transaction may use. Do not sign it.`
+    });
+  }
   return {
     checks,
     upgrade: {
@@ -334,10 +351,7 @@ export const inspectUpgrade = async (
       sourceShard,
       safeShard
     },
-    perform: performPlan({
-      name: 'SCUpgradeFromSource',
-      codeBytes: sourceFacts?.codeBytes || undefined
-    })
+    perform: upgradePlan
   };
 };
 
@@ -757,6 +771,24 @@ export const inspectCall = async (
     return { checks, perform: performPlan({ name, hasFunction }) };
   }
 
+  // What the call carries out of the safe: its function and each argument as
+  // "@" and hex, as the contract sends them. Charged by the byte since VM
+  // hardening v1 (3 Dec 2026).
+  const dataBytes =
+    endpoint.length +
+    storedArgs.reduce((sum, arg) => sum + 1 + 2 * arg.length, 0);
+  if (
+    name === 'SendTransferExecute' &&
+    to &&
+    shardOf(to) !== shardOf(safe) &&
+    dataBytes > TRANSFER_EXECUTE_DATA_LIMIT
+  ) {
+    checks.push({
+      tone: 'warn',
+      text: `Proposed as a transfer with a call (proposeTransferExecute) to a contract in another shard, with ${dataBytes.toLocaleString('en-US')} bytes of call data. Since 3 Dec 2026 the network charges the safe for each byte of it out of the 0.3M the safe keeps for itself, so carrying it out will most likely fail whatever gas it is given. Nothing leaves the safe and the action stays. A call proposed under Call a contract does not have this limit.`
+    });
+  }
+
   // A code replacement dressed as a call (audit UPG-01, 14 Oct 2026). Its code
   // cannot be checked against a release here, and a large one cannot even be
   // carried out: the stored action is too big ("storage decode error").
@@ -845,7 +877,13 @@ export const inspectCall = async (
   const systemCall =
     to === ESDT_SYSTEM_SC ||
     (to === DELEGATION_MANAGER_SC && called === 'createNewDelegationContract');
-  const perform = performPlan({ name, callNeed, hasFunction, systemCall });
+  const perform = performPlan({
+    name,
+    callNeed,
+    hasFunction,
+    systemCall,
+    dataBytes
+  });
   if (systemCall && !perform.simulate && !perform.known) {
     const contract =
       to === ESDT_SYSTEM_SC

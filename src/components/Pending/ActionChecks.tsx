@@ -32,7 +32,7 @@ const millions = (gas: bigint) =>
 export const parseGas = (
   text: string,
   floor: bigint = SAFE_OWN_GAS + CALLBACK_GAS,
-  systemCall = false
+  systemCall: boolean | 'upgrade' = false
 ): { gas: bigint } | { problem: string } => {
   const cleaned = text.replace(/[\s,_]/g, '');
   if (!/^\d+$/.test(cleaned))
@@ -40,9 +40,12 @@ export const parseGas = (
   const gas = BigInt(cleaned);
   if (gas < floor) {
     return {
-      problem: systemCall
-        ? `Less than ${floor.toLocaleString('en-US')} cannot cover a call to a system contract: it would run out and use the action up.`
-        : `Less than ${floor.toLocaleString('en-US')} cannot cover what the safe itself needs.`
+      problem:
+        systemCall === 'upgrade'
+          ? `Less than ${floor.toLocaleString('en-US')} cannot cover the upgrade: the safe's part would pass, the action would be used up and the upgrade would run out where it runs.`
+          : systemCall
+            ? `Less than ${floor.toLocaleString('en-US')} cannot cover a call to a system contract: it would run out and use the action up.`
+            : `Less than ${floor.toLocaleString('en-US')} cannot cover what the safe itself needs.`
     };
   }
   if (gas > MAX_GAS)
@@ -59,8 +62,8 @@ export const performGas = (
   if (typed === undefined) return { budget: plan.gasLimit, problem: '' };
   const parsed = parseGas(
     typed,
-    plan.floor ?? plan.parts.safe + plan.parts.callback,
-    plan.systemCall
+    plan.floor ?? plan.parts.safe + plan.parts.data + plan.parts.callback,
+    plan.upgrade ? 'upgrade' : plan.systemCall
   );
   return 'gas' in parsed
     ? { budget: parsed.gas, problem: '' }
@@ -150,6 +153,9 @@ export const ActionChecks = ({
           />
           <p className='mt-1'>
             {millions(plan.parts.safe)} for the safe,{' '}
+            {plan.parts.data > 0n
+              ? `${millions(plan.parts.data)} for the network's charge on the data it sends out, `
+              : ''}
             {millions(plan.parts.call)} for the{' '}
             {action.name === 'SCUpgradeFromSource'
               ? 'upgrade'
@@ -161,7 +167,10 @@ export const ActionChecks = ({
               : ''}
             {/* The budget as sent, rounded up to 0.1M: adding the parts
                 showed 19.1M under a field of 19,200,000 (14 Oct 2026). */}
-            : {millions(performBudget(plan.need, plan.parts.callback))}
+            :{' '}
+            {millions(
+              performBudget(plan.need, plan.parts.callback, plan.parts.data)
+            )}
             {plan.known
               ? ''
               : plan.systemCall
