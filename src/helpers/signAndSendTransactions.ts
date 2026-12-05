@@ -247,7 +247,23 @@ export const trackSent = async (
   const settledOnClock = () => {
     if (Date.now() - settledAt > 5000) settled();
   };
-  const sessionId = await TransactionManager.getInstance().track(sent, {
+  // What is followed is what was signed, under the hash of its own bytes: the
+  // API's answer to the send could name another transaction, none, or another
+  // nonce, and the toast, the settler and the next nonce followed it
+  // (FIN-TXB-02, 5 Dec 2026). An answer that names another hash is said.
+  const ours = sentWithoutAnswer(signed);
+  const answered = (Array.isArray(sent) ? sent.flat() : []) as {
+    hash?: string;
+  }[];
+  ours.forEach((transaction, at) => {
+    const named = answered[at]?.hash;
+    if (named !== (transaction as { hash?: string }).hash) {
+      console.error(
+        `mvxsafe: the API answered the send of ${String((transaction as { hash?: string }).hash)} with ${String(named)}; the toast follows what was signed.`
+      );
+    }
+  });
+  const sessionId = await TransactionManager.getInstance().track(ours, {
     transactionsDisplayInfo,
     onSuccess: settled,
     onFail: settled
