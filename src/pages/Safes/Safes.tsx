@@ -527,6 +527,15 @@ export const Safes = () => {
                   {IDENTITY_LINE.unverified}
                 </p>
               )}
+              {card?.quorum !== null &&
+                card?.ownerAddress &&
+                card.ownerAddress !== safe.address && (
+                  <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171] [overflow-wrap:anywhere]'>
+                    This safe is not in its own hands. Its owner can replace the
+                    contract&apos;s code alone, without the board:{' '}
+                    <span className='font-mono'>{card.ownerAddress}</span>
+                  </p>
+                )}
 
               {unread.has(safe.address) && (
                 <p className='mt-3 text-xs text-[#FBBF24]'>

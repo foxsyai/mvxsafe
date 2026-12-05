@@ -376,6 +376,12 @@ export interface SafeCard {
   readyCount?: number | null;
   /** Whether the code behind this address is the multisig mvxsafe knows. */
   identity?: SafeIdentity;
+  /**
+   * Who owns the contract, '' when the API did not say. Anyone but the safe
+   * itself can replace its code alone, without the board, so the list says so
+   * as the safe's page does (audit FIN-CON-02, 5 Dec 2026).
+   */
+  ownerAddress?: string;
 }
 
 /**
@@ -417,7 +423,8 @@ export const readCard = async (
     viewer,
     needsViewer: null,
     readyCount: null,
-    identity: identityOf(info.codeHash)
+    identity: identityOf(info.codeHash),
+    ownerAddress: info.ownerAddress
   };
   if (quorum === null) return card;
 
