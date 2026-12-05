@@ -1,96 +1,84 @@
-# AGENTS.md — mx-template-dapp
+# AGENTS.md — mvxsafe
 
-Guidance for AI agents (and humans) working with code in this repository.
+Guidance for AI agents and people working on this repository.
 
-## Overview
+## What it is
 
-The **MultiversX dApp Template**: a React 18 + TypeScript + Vite reference app demonstrating `@multiversx/sdk-dapp` v5 — wallet authentication, transaction signing, batch transactions, and native auth. It doubles as the canonical example that other dApps are scaffolded from, so code here is meant to be copied and adapted.
+mvxsafe.io is a static web interface for the MultiversX multisig smart contract: read a safe, propose
+actions, sign them and carry them out once the quorum is reached. There is no backend and no custody:
+the browser reads the public MultiversX API and gateway, and the visitor's own wallet signs. React 18,
+TypeScript, Vite, `@multiversx/sdk-dapp` 5.7 and `@multiversx/sdk-core` 15. It began as MultiversX's
+template dApp; little of the template is left.
 
-This directory may live inside the `sdk-dapp-workspace` monorepo (`../../packages`), in which case local versions of the SDK packages may be linked during development.
+Real safes approve and move real money through it. Judge every change by one question: **could it make
+value leave a safe, or control change, other than by an action that a quorum of the current board signed
+knowing what it does, carried out exactly as signed?** A card that tells a signer less than the
+transaction does is as bad as a missing quorum check.
 
 ## Commands
 
-Package manager is **pnpm** (there is a `pnpm-lock.yaml`; do not use npm/yarn).
+The package manager is **pnpm** (`pnpm-lock.yaml`); do not use npm or yarn.
 
 ```bash
 pnpm install
-
-# Dev server (HTTPS on :3000). The network is selected by copying a config file — see Network configuration.
-pnpm start-devnet          # also: start-testnet, start-mainnet
-
-# Production build to ./build
-pnpm build-devnet          # also: build-testnet, build-mainnet  (runs tsc, copies config, vite build)
-
-pnpm lint                  # eslint --fix over src
-
-# Unit tests (Jest + SWC, jsdom)
-pnpm test
-pnpm test -- path/to/File.test.tsx        # single file
-pnpm test -- -t "test name substring"      # single test by name
-
-# E2E tests (Playwright — auto-starts the devnet dev server via webServer)
-pnpm run-playwright-test
-pnpm run-playwright-test-ui                 # interactive UI mode
+pnpm start-devnet            # dev server at https://localhost:3000, against devnet (also start-mainnet)
+pnpm build-mainnet           # copies the config, typechecks and builds ./build (also build-devnet)
+pnpm test                    # jest; it stops at the first failure
+pnpm test -- path/to/File.test.ts
+npx eslint src --max-warnings 0
+npx prettier --check src
+npx tsc --noEmit
 ```
 
-Note: `jest.config.js` sets `bail: 1`, so the unit suite stops at the first failure.
+CI runs those checks with the mainnet config, plus `pnpm audit --prod --audit-level=high` and
+`python3 scripts/ci/test_review_gate.py`. After `build-mainnet`, run `pnpm copy-devnet-config` so the
+generated `src/config/index.ts` shows no diff. `pnpm lint` runs eslint with `--fix`.
 
-## Network configuration (important, non-obvious)
+## Network configuration
 
-There is **no `.env`**. The active network is chosen at build/dev time by physically copying one of `src/config/config.{devnet,testnet,mainnet}.ts` over `src/config/index.ts`. This is what the `copy-*-config` scripts do, and every `start-*`/`build-*` script runs one first.
+There is no `.env`. The network is chosen at build time by copying one of
+`src/config/config.{devnet,testnet,mainnet}.ts` over `src/config/index.ts`; every `start-*` and `build-*`
+script does it first. `index.ts` is generated: change the per-network files. `vite.config.ts` writes the
+commit and the network into the bundle and into `/version.txt`, which `deploy.sh` checks.
 
-- `src/config/index.ts` is a **generated file** — edits to it are overwritten on the next `start-*`/`build-*`. Change the per-network `config.<env>.ts` files instead.
-- `src/config/sharedConfig.ts` holds values common to all networks (contract addresses for batch tx demos, `walletConnectV2ProjectId`, `transactionSize`, etc.).
-- App entry `src/index.tsx` calls `initApp(config)` (from `src/initConfig.ts`) **before** rendering `<App />`. The dApp settings (native auth on, theme, providers) are in `src/dAppConfig.ts`, which `initConfig.ts` passes on with the stylesheets; it imports `environment` from the active `config` — so the copy mechanism is the single source of truth for the network.
+## Map
 
-## Architecture
+- `src/multisig/legacyCalls.js` builds every transaction for the multisig build that most safes run (an
+  older one: see the README). The devnet scripts import the same builders, so what is rehearsed is what
+  ships.
+- `src/multisig/describe.ts` writes the sentence a signer approves; `inspect.ts` runs the checks on a
+  pending action; `reads.ts` reads a safe; `actions.ts`, `gas.js`, `wasmExports.ts`, `accountFacts.ts`.
+- `src/multisig/network.ts` is the paced, cached queue for every read. Never call `api()` inside
+  `cached()`: both queue, and the outer call can wait for ever on a slot the inner one needs.
+- `src/multisig/vesting*.{js,ts}`: vestings created and cancelled from a safe through the mvxvest contract.
+  `abiForm.ts`: contract calls typed from an ABI.
+- `src/multisig/savedSafes.ts`, `addressBook.ts`: the only things the browser keeps (local storage).
+- `src/helpers/signAndSendTransactions.ts` is the send path; `provenSignIn.ts` verifies the sign-in
+  signature of every wallet; `settleTrackedTransactions.ts` settles the transaction toasts from the nodes.
+- `src/components/Propose/*` are the forms, `src/components/Pending/*` the cards of pending actions and
+  their checks. Pages: `Safes`, `Safe`, `Create`, `Guide`, `Unlock`.
+- `src/lib/*` is the only place that imports `@multiversx/sdk-*` deep paths. Add what you need to the
+  matching `lib/sdkDapp/*.ts` re-export and import it from `lib`.
+- `src/abi/multisig-legacy.abi.json` is written by hand to match the deployed contract;
+  `public/contracts/multisig.wasm` is the exact bytecode a new safe gets.
+- `src/__audit__/` holds the proofs of earlier audit findings. Never weaken one to make it pass.
+- `scripts/devnet/` rehearses on devnet with throwaway keys kept outside the repository;
+  `scripts/capture/` takes the guide's pictures; `scripts/ops/` checks the live sites.
+- Path aliases: `baseUrl` is `src`, so import `lib`, `config`, `multisig/...`, not `../../`.
 
-- **`src/lib/`** — the key indirection. Rather than importing from `@multiversx/sdk-*` directly, app code imports everything through `lib` (`sdkCore`, `sdkDapp`, `sdkDappUI`, `sdkDappUtils`). Each re-export module (e.g. `sdkDapp.hooks.ts`, `sdkDapp.helpers.ts`, `sdkDapp.types.ts`) curates the SDK's deep `out/...` paths into a flat surface. **When you need an SDK hook/helper/type, add it to the relevant `lib/sdkDapp/*.ts` re-export and import from `lib`** — keep the deep `@multiversx/sdk-dapp/out/...` paths confined to `src/lib`.
-- **Routing** — `src/routes/routes.ts` is a declarative array (path, title, component, optional `authenticatedRoute`, nested `children`). `App.tsx` maps it into React Router. `wrappers/AuthRedirectWrapper` reads the same array via `matchPath` to redirect based on `useGetIsLoggedIn()`.
-- **`src/wrappers/`** — app-wide context providers composed in `App.tsx`: `BatchTransactionsContextProvider`, `AuthRedirectWrapper`. The template's `AxiosInterceptors` is gone: with native auth on, it was set to send the signed login token to the template's demo API, which this app never calls.
-- **`src/provider/inMemoryProvider.ts`** — a custom login provider registered on `window.multiversx.providers` in `initConfig.ts`; used for testing/demo signing without an external wallet.
-- **`src/pages/`** — top-level screens (`Home`, `Dashboard`, `Unlock`, `Disclaimer`, `PageNotFound`). Dashboard hosts the feature `widgets/` (NativeAuth, BatchTransactions, Transactions) and demo `contracts/` interactions (ping-pong).
-- **Path aliases** — `baseUrl: src` (tsconfig), resolved at build by `vite-tsconfig-paths` and by Jest's `modulePaths`. Import as `lib`, `config`, `pages/...`, etc., not relative `../../`.
+## Rules
 
-## Styling / theming
-
-Tailwind CSS v4 (via `@tailwindcss/vite` + PostCSS). Themes are driven by CSS variables and a `data-mvx-theme` attribute. Three built-in themes (`mvx:dark-theme`, `mvx:vibe-theme`, `mvx:light-theme`). Adding a theme touches several files — see the "Configure Theme" walkthrough in `README.md` (`tailwind.css`, `useHandleThemeManagement.ts`, `ThemeTooltip.tsx`, `HomeHero.tsx`, `initConfig.ts`).
+- A fix comes with a test that fails before it and passes after it.
+- What would fail after the signatures is refused before them, and what cannot be read exactly is said in
+  red rather than guessed.
+- No new host without a matching change to the server's content policy, which is not in this repository.
+  No analytics and no third-party scripts.
+- Never commit a key, recovery words, a PEM or a token. Test keys live outside the repository.
+- A change to `.github/` or `scripts/ci/` is checked by hand by a maintainer.
+- ESLint enforces sorted imports and exports, Prettier formatting and the React hooks rules.
 
 ## Testing
 
-- **Unit** (`*.test.ts(x)` / `*.spec.ts(x)` under `src/**`): Jest, transformed by `@swc/jest`, jsdom env, setup in `src/setupTests.ts`. CSS imports are stubbed via `identity-obj-proxy`.
-- **E2E** (`tests/**/*.spec.ts`): Playwright. `webServer` auto-runs `pnpm run start-devnet` against `https://localhost:3000` with `ignoreHTTPSErrors`. Tests cover connect-wallet flows (memory provider, MetaMask snap, web wallet) and transaction cancel flows; `tests/support/` holds MetaMask automation and fs/template helpers.
-
-## Passkey / WebAuthn local dev
-
-WebAuthn refuses to run under TLS errors, so passkey work requires real (mkcert) certs served over `https://localhost.multiversx.com` (add to `/etc/hosts`) and adjusting `vite.config.ts` to port 443 with the cert files. Full steps are in `README.md` → "Passkey Testing Setup". The default `vite.config.ts` uses `@vitejs/plugin-basic-ssl` (self-signed), which is fine for everything except passkeys.
-
-## Conventions
-
-ESLint enforces sorted imports (`import/order`), sorted named exports (`sort-exports`), Prettier formatting, and `react-hooks` rules. Run `pnpm lint` before finishing changes. See `MIGRATION_GUIDE.md` for SDK version-upgrade notes.
-
-## Verification
-
-To prove a change works, run in order:
-
-```bash
-pnpm lint                # must pass (also autofixes)
-pnpm test                # Jest unit suite (bails on first failure)
-pnpm build-devnet        # type-check + production build
-```
-
-For login/transaction-flow changes, also run the Playwright suite (`pnpm run-playwright-test`) or start `pnpm start-devnet` and exercise the flow at `https://localhost:3000` (the In Memory Provider allows login without an external wallet). After `build-testnet`/`build-mainnet` runs, regenerate the committed devnet default with `pnpm copy-devnet-config` so `src/config/index.ts` shows no diff.
-
-## Other templates
-
-The same template dApp exists for other frameworks — useful when a task actually targets a different stack:
-
-| Template | Stack | Repository |
-| --- | --- | --- |
-| React (TypeScript) **← this repo** | React 18 · TypeScript · Vite | [mx-template-dapp](https://github.com/multiversx/mx-template-dapp) |
-| React (JavaScript) | React 19 · JSX · Vite | [mx-template-dapp-reactjs](https://github.com/multiversx/mx-template-dapp-reactjs) |
-| Next.js | Next.js 16 (App Router) · TypeScript | [mx-template-dapp-nextjs](https://github.com/multiversx/mx-template-dapp-nextjs) |
-| SolidJS | SolidJS · TypeScript · Vite | [mx-template-dapp-solidjs](https://github.com/multiversx/mx-template-dapp-solidjs) |
-| Vue | Vue 3 · TypeScript · Vite | [mx-template-dapp-vue](https://github.com/multiversx/mx-template-dapp-vue) |
-| Angular | Angular 20 · TypeScript | [mx-template-dapp-angular](https://github.com/multiversx/mx-template-dapp-angular) |
-| React Native | React Native | [mx-template-dapp-react-native](https://github.com/multiversx/mx-template-dapp-react-native) |
+Unit tests are Jest with SWC in jsdom (`src/**/*.test.ts(x)`), set up in `src/setupTests.ts`.
+`src/__audit__/display/` and `src/multisig/tests/contractsMock.ts` render a safe page from fixtures without
+the network. `tests/` holds the template's Playwright suite, which CI does not run.
