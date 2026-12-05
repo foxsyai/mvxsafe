@@ -552,8 +552,15 @@ export const tokenInCall = (to: string, args: Uint8Array[]): string | null => {
 // --- calls on the safe itself ------------------------------------------------
 
 /** An action id as it travels: a u32, on its own. Null for anything else. */
-const actionIdOf = (args: Uint8Array[]): bigint | null =>
-  args.length === 1 && args[0].length <= 4 ? bytesToBigInt(args[0]) : null;
+// An action id or a quorum, a usize to the contract: 32 bits on its wasm, and
+// any number of leading zero bytes before them (devnet, audit FIN-SGN-04,
+// 5 Dec 2026). Read only by length, a padded id read as an address.
+const actionIdOf = (args: Uint8Array[]): bigint | null => {
+  if (args.length !== 1) return null;
+  const first = args[0].findIndex((byte) => byte !== 0);
+  const significant = first < 0 ? 0 : args[0].length - first;
+  return significant <= 4 ? bytesToBigInt(args[0]) : null;
+};
 
 const addressOf = (args: Uint8Array[]): string | null =>
   args.length === 1 && args[0].length === 32
