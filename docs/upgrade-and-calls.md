@@ -122,6 +122,14 @@ import the same file.
   the action up and left too little for the upgrade (mvxvest's sixth audit, 5 Dec 2026, on the
   node's own VM). The card refuses a figure under what an upgrade needs.
 
+  Rehearsed on devnet by mvxvest on 5 Dec 2026, re-installing its 29,464 bytes from a safe in
+  shard 1 on the contract in shard 0. At the old budget, 26,307,040, the perform failed whole in
+  the safe ("not enough gas") and the action kept its signatures
+  (`32ae70b67e3fb0a27e9e349b44c81f3008f30578d4c85e997f559cdad4eee017`). With 85,000,040 it worked
+  (`99db1c8f38325c19857cd518ab8073aefb80a7c8785907d344bd7670eae73048`): the safe used 64,336,864
+  (58,693,000 of it for the data), the upgrade 9,141,245 where it ran, the callback 3,425,018. The
+  least that works is about 79.9M. mvxsafe gives this code 85.1M and refuses under 83.0M.
+
   A **transfer-execute** to another shard is charged for all of its call data, after the gas it
   forwards, out of the 0.3M the multisig keeps for itself. A long call that way fails whole
   whatever gas it is given, so the card marks one over 150 bytes in amber. mvxsafe proposes calls
