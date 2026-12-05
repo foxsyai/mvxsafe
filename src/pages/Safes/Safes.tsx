@@ -50,6 +50,16 @@ const cachedBalances = (card: any): SafeCard | null => {
     quorum: quorum(card.quorum),
     boardSize: quorum(card.boardSize),
     worthUsd: finite(card.worthUsd) ? card.worthUsd : 0,
+    // What runs at the address, and who owns it, belong to the numbers read
+    // with them: without them a contract running other code, or one a wallet
+    // can replace alone, showed as a safe in good standing until the next
+    // read landed (FIN-WEB-02, 5 Dec 2026).
+    ...(['known', 'other', 'unverified'].includes(card.identity)
+      ? { identity: card.identity }
+      : {}),
+    ...(typeof card.ownerAddress === 'string'
+      ? { ownerAddress: card.ownerAddress }
+      : {}),
     tokens: card.tokens
       .filter(
         (token: any) =>

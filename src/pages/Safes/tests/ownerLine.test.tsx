@@ -76,3 +76,18 @@ test('a safe that owns itself, or whose owner is not known, says nothing of it',
     unmount();
   }
 });
+
+test('a card kept from the last visit says it too, while the safe is read again', async () => {
+  window.sessionStorage.setItem(
+    'mvxsafe.cards',
+    JSON.stringify({ [SAFE]: cardOwnedBy(ME) })
+  );
+  // The fresh read never lands.
+  (readCard as jest.Mock)
+    .mockReset()
+    .mockImplementation(() => new Promise(() => undefined));
+  renderList();
+  expect(
+    await screen.findByText(/This safe is not in its own hands/)
+  ).toBeInTheDocument();
+});
