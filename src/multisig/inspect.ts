@@ -472,6 +472,11 @@ export const builtInChecks = (
       tone: 'bad',
       text: 'This replaces the contract\'s code with code carried in the proposal itself, not copied from a source. Its code hash is in the sentence above; a large code cannot be carried out at all. mvxsafe proposes upgrades only through "Upgrade a contract".'
     });
+  } else if (name === 'deleteContract') {
+    checks.push({
+      tone: 'bad',
+      text: `This destroys ${to === safe ? 'THIS SAFE' : 'the contract'} for good: the network deletes its code and storage, and whatever it still holds may be lost with it. It cannot be undone. mvxsafe never proposes it.`
+    });
   } else if (name === 'ChangeOwnerAddress') {
     checks.push({
       tone: 'bad',

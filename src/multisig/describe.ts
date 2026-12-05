@@ -769,6 +769,12 @@ const describeCall = async (
     );
   }
 
+  // A contract destroyed by its owner: the network deletes it, and with it
+  // whatever it holds (audit FIN-SGN-06, 5 Dec 2026).
+  if (name === 'deleteContract') {
+    return `Destroy ${to === safe ? `THIS SAFE (${to})` : `the contract ${to}`} for good: the network deletes its code and storage, and whatever it still holds may be lost with it${alsoEgld}. ${DO_NOT_SIGN}`;
+  }
+
   // The one built-in a call may name, harmless: it pays the contract's
   // developer rewards to its owner.
   if (name === 'ClaimDeveloperRewards' && args.length === 0) {
