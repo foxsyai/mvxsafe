@@ -70,6 +70,7 @@ function runDeploy(work) {
     cwd: work,
     env: {
       ...process.env,
+      DEPLOY_KEY: '',
       DEPLOY_KEY_MAINNET: key,
       PATH: `${shim}:${process.env.PATH}`
     },
