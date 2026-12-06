@@ -4,15 +4,14 @@ import { Info, Tip } from 'components/Info';
 import { VestingDetails } from 'components/Pending/VestingDetails';
 import { proposeVestings } from 'multisig/actions';
 import { formatUnits } from 'multisig/describe';
-import { feeOf, performBudget } from 'multisig/gas';
+import { feeOf } from 'multisig/gas';
 import { forget } from 'multisig/network';
 import { TokenBalance } from 'multisig/reads';
 import {
-  batchActionBytes,
+  batchBudget,
   entryTotal,
   VESTING_LIMITS,
   VestingFacts,
-  vestingGasNeed,
   vestingPayment,
   vestingProblem
 } from 'multisig/vesting';
@@ -162,22 +161,15 @@ export const VestingForm = ({
   const feesOn = Boolean(facts && (facts.fee > 0n || facts.tokenFeeBps > 0));
   const budget =
     entries.length > 0 && factsNow && !problem
-      ? performBudget(
-          vestingGasNeed({
-            entries,
-            cancelable,
-            feesPaid: feesOn,
-            actionBytes: batchActionBytes({
-              pin,
-              safe,
-              token: tokenId,
-              cancelable,
-              label,
-              entries,
-              facts: factsNow
-            })
-          })
-        )
+      ? batchBudget({
+          pin,
+          safe,
+          token: tokenId,
+          cancelable,
+          label,
+          entries,
+          facts: factsNow
+        })
       : null;
   // Contracts that can receive the key may still never claim it.
   const contractNotes = [...new Set(payableContracts)].map((address) => ({

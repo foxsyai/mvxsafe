@@ -35,6 +35,7 @@ import { inspectAction } from 'multisig/inspect';
 import { predictSafeAddress } from 'multisig/legacyCalls';
 import {
   batchActionBytes,
+  batchBudget,
   buildProposeCancelVesting,
   buildProposeVestings,
   mvxvestFor,
@@ -173,6 +174,24 @@ describe('a batch to the pinned mvxvest', () => {
       known: true,
       need
     });
+  });
+
+  it("the form shows the budget the card gives, the data charge included (PR #30's review)", async () => {
+    const inspection = await inspectAction(actionOf(await batch()), SAFE);
+    const plan = inspection.perform;
+    if (!plan || plan.simulate) throw new Error('should be a budget');
+    expect(plan.parts.data).toBeGreaterThan(0n);
+    expect(
+      batchBudget({
+        pin,
+        safe: SAFE,
+        token: TOKEN,
+        cancelable: true,
+        label: 'Grants 2026',
+        entries,
+        facts: factsWith()
+      })
+    ).toBe(plan.gasLimit);
   });
 
   it('paying fees that match mvxvest now: green, and the fees are named', async () => {
