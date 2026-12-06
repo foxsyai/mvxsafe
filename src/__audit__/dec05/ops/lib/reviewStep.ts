@@ -68,9 +68,12 @@ const block = (lines: string[], key: RegExp): string[] => {
   return body.map((l) => l.slice(indent));
 };
 
-/** The `run: |` script of the step with this name, without its indentation. */
+/**
+ * The `run: |` script of the step with this name, without its indentation. A
+ * script that other steps reuse is written `run: &name |`.
+ */
 export const stepScript = (name: string, text = workflow): string => {
-  const body = block(stepLines(name, text), /^\s+run: \|\s*$/);
+  const body = block(stepLines(name, text), /^\s+run: (&[\w-]+ )?\|\s*$/);
   if (!body.length) {
     throw new Error(`the step "${name}" has no run script`);
   }

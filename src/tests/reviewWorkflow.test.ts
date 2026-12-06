@@ -1,0 +1,354 @@
+/**
+ * @jest-environment node
+ */
+// The review workflow, brought in line with foxleague-agent's on 6 Dec 2026:
+// - the runs: Claude Fable 5.2 at high effort first, then Claude Opus 5.5 at
+//   extra-high effort on the same token, then the backup token with Fable and
+//   last with Opus; a run starts only when the one before it provably reached
+//   no model, and the verdict names the run that gave it;
+// - what Bun and npm would load from the root of the checkout is removed before
+//   the review (foxleague-agent's REV-2);
+// - every file of the change is diffed as text but known binary kinds
+//   (foxleague-agent's INSTALL-21).
+// Each test runs the real step as the workflow writes it, or reads the
+// workflow's own text; every folder made here is removed again.
+import {
+  chmodSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync
+} from 'node:fs';
+import { join } from 'node:path';
+import {
+  runStep,
+  stepEnv,
+  withFolder,
+  withMerge,
+  workflow
+} from '__audit__/dec05/ops/lib/reviewStep';
+
+// The lines of the step with this name, up to the next step.
+const step = (name: string): string => {
+  const start = workflow.indexOf(`      - name: ${name}\n`);
+  if (start < 0) {
+    throw new Error(`the workflow has no step named "${name}"`);
+  }
+  const next = workflow.indexOf('\n      - name: ', start + 1);
+  return workflow.slice(start, next < 0 ? undefined : next);
+};
+
+// The block that a YAML anchor `key: &anchor |` names, without its indentation.
+const anchored = (anchor: string): string[] => {
+  const lines = workflow.split('\n');
+  const at = lines.findIndex((l) => l.trimEnd().endsWith(`&${anchor} |`));
+  if (at < 0) {
+    throw new Error(`the workflow has no block &${anchor}`);
+  }
+  const indent = lines[at].search(/\S/);
+  const body: string[] = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    if (lines[i].trim() && lines[i].search(/\S/) <= indent) {
+      break;
+    }
+    body.push(lines[i].trim());
+  }
+  return body.filter(Boolean);
+};
+
+const RUNS = [
+  {
+    name: 'Claude Code review',
+    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+    args: 'claude_args: &review_args |',
+    after: null
+  },
+  {
+    name: 'Claude Code review with Opus',
+    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+    args: 'claude_args: &opus_args |',
+    after: 'steps.started.outputs.retry'
+  },
+  {
+    name: 'Claude Code review on the backup token',
+    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}',
+    args: 'claude_args: *review_args',
+    after: 'steps.started_opus.outputs.retry'
+  },
+  {
+    name: 'Claude Code review on the backup token with Opus',
+    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}',
+    args: 'claude_args: *opus_args',
+    after: 'steps.started_backup.outputs.retry'
+  }
+];
+
+describe('the review runs, as in foxleague-agent', () => {
+  it('reviews with Fable 5.2 at high effort first and Opus 5.5 at extra-high effort after it', () => {
+    const fable = anchored('review_args');
+    const opus = anchored('opus_args');
+    expect(fable.slice(0, 2)).toEqual([
+      '--model claude-fable-5-2',
+      '--effort high'
+    ]);
+    expect(opus.slice(0, 2)).toEqual([
+      '--model claude-opus-5-5',
+      '--effort xhigh'
+    ]);
+    // Only the model and the effort differ: the same turns, settings and tools.
+    expect(opus.slice(2)).toEqual(fable.slice(2));
+    expect(fable.slice(2).join('\n')).toContain('--allowedTools');
+  });
+
+  it('runs main Fable, main Opus, backup Fable, backup Opus, each only after the one before it', () => {
+    for (const run of RUNS) {
+      const text = step(run.name);
+      expect(text).toContain(`claude_code_oauth_token: \${{ ${run.token}`);
+      expect(text).toContain(run.args);
+      // Every run uses the Claude Code CLI pinned by hash and the same prompt.
+      expect(text).toContain(
+        'path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}'
+      );
+      expect(text).toMatch(/prompt: (&|\*)review_prompt/);
+      if (run.after) {
+        expect(text).toContain(`if: \${{ ${run.after} == 'true' }}`);
+      } else {
+        expect(text).not.toMatch(/^\s+if:/m);
+      }
+    }
+    const order = RUNS.map((run) =>
+      workflow.indexOf(`      - name: ${run.name}\n`)
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('checks between the runs with one script, naming the token of the run it may start', () => {
+    expect(stepEnv('Did the review reach the model').NEXT).toBe('main');
+    expect(stepEnv('Did the Opus review reach the model').NEXT).toBe('backup');
+    expect(stepEnv('Did the backup review reach the model').NEXT).toBe(
+      'backup'
+    );
+    expect(step('Did the Opus review reach the model')).toContain(
+      'run: *reached_model'
+    );
+    expect(step('Did the backup review reach the model')).toContain(
+      'run: *reached_model'
+    );
+  });
+});
+
+const NO_MODEL = {
+  type: 'result',
+  is_error: true,
+  total_cost_usd: 0,
+  modelUsage: {}
+};
+const REACHED = {
+  type: 'result',
+  is_error: true,
+  total_cost_usd: 0.42,
+  modelUsage: { 'claude-fable-5-2': { inputTokens: 1000 } }
+};
+
+// The check after a run, in a fresh RUNNER_TEMP: whether the next run starts,
+// and whether the record it read is still there.
+const check = (opts: {
+  next: 'main' | 'backup';
+  backup: boolean;
+  record?: object;
+  verdict?: string;
+}) =>
+  withFolder((temp) => {
+    const record = join(temp, 'claude-execution-output.json');
+    if (opts.record) {
+      writeFileSync(record, JSON.stringify([opts.record]));
+    }
+    if (opts.verdict) {
+      writeFileSync(join(temp, 'claude-review-verdict'), opts.verdict);
+    }
+    const out = join(temp, 'output');
+    const run = runStep('Did the review reach the model', temp, {
+      RUNNER_TEMP: temp,
+      GITHUB_OUTPUT: out,
+      NEXT: opts.next,
+      HAS_BACKUP: String(opts.backup)
+    });
+    expect(run.status).toBe(0);
+    return {
+      retry: readFileSync(out, 'utf8').trim(),
+      recordKept: existsSync(record),
+      output: run.output
+    };
+  });
+
+describe('the check between two runs', () => {
+  it('starts the Opus run on the main token when Fable reached no model, without a backup token', () => {
+    const got = check({ next: 'main', backup: false, record: NO_MODEL });
+    expect(got.retry).toBe('retry=true');
+    expect(got.output).toContain('on the main token');
+    // The next run writes its own record: this one must not be read again.
+    expect(got.recordKept).toBe(false);
+  });
+
+  it('starts a backup run only when the backup token is set', () => {
+    expect(
+      check({ next: 'backup', backup: true, record: NO_MODEL }).retry
+    ).toBe('retry=true');
+    expect(
+      check({ next: 'backup', backup: false, record: NO_MODEL }).retry
+    ).toBe('retry=false');
+  });
+
+  it('never starts another run after one that reached the model, recorded a verdict or left no record', () => {
+    expect(check({ next: 'main', backup: true, record: REACHED }).retry).toBe(
+      'retry=false'
+    );
+    expect(
+      check({
+        next: 'main',
+        backup: true,
+        record: NO_MODEL,
+        verdict: 'block\nhigh: the recipient differs\n'
+      }).retry
+    ).toBe('retry=false');
+    expect(check({ next: 'main', backup: true }).retry).toBe('retry=false');
+  });
+});
+
+// Enforce verdict with the outcomes of the four runs ('' when a run never
+// started, as GitHub gives a skipped step's outcome as "skipped").
+const enforce = (outcomes: string[], verdict?: string) =>
+  withFolder((temp) => {
+    if (verdict) {
+      writeFileSync(join(temp, 'claude-review-verdict'), verdict);
+    }
+    const out = join(temp, 'output');
+    const run = runStep('Enforce verdict', temp, {
+      RUNNER_TEMP: temp,
+      GITHUB_OUTPUT: out,
+      GITHUB_STEP_SUMMARY: join(temp, 'summary'),
+      RUN_MAIN_FABLE: outcomes[0],
+      RUN_MAIN_OPUS: outcomes[1],
+      RUN_BACKUP_FABLE: outcomes[2],
+      RUN_BACKUP_OPUS: outcomes[3]
+    });
+    return {
+      status: run.status,
+      by: readFileSync(out, 'utf8').trim(),
+      output: run.output
+    };
+  });
+
+describe('the verdict names the run that gave it', () => {
+  it('names Fable on the main token when the first run gave it', () => {
+    const got = enforce(
+      ['success', 'skipped', 'skipped', 'skipped'],
+      'pass\nread every file\n'
+    );
+    expect(got.status).toBe(0);
+    expect(got.by).toBe('by=Fable 5.2 high on the main token');
+    expect(got.output).toContain(
+      'Claude review PASS (Fable 5.2 high on the main token)'
+    );
+  });
+
+  it('names Opus on the main token after Fable reached no model', () => {
+    const got = enforce(
+      ['failure', 'success', 'skipped', 'skipped'],
+      'block\nhigh: the amount differs\n'
+    );
+    expect(got.status).toBe(1);
+    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+  });
+
+  it('names the last run when no run recorded a verdict', () => {
+    const got = enforce(['failure', 'failure', 'failure', 'failure']);
+    expect(got.status).toBe(1);
+    expect(got.output).toContain(
+      'the last run: Opus 5.5 xhigh on the backup token'
+    );
+  });
+
+  it('puts the run into the status the report posts', () => {
+    expect(workflow).toContain('by: ${{ steps.verdict.outputs.by }}');
+    expect(stepEnv('Post mvxsafe/review').BY).toBe(
+      '${{ needs.claude-review.outputs.by }}'
+    );
+  });
+});
+
+describe('REV-2: what Bun and npm would load is not in the review checkout', () => {
+  it('removes bunfig.toml, .npmrc and the .env files from the root, keeping .env.example', () => {
+    withMerge(
+      {
+        'bunfig.toml': 'preload = ["./steal.ts"]\n',
+        '.bunfig.toml': 'preload = ["./steal.ts"]\n',
+        '.npmrc': 'registry=https://example.invalid/\n',
+        '.env': 'NODE_OPTIONS=--require ./steal.js\n',
+        '.env.local': 'A=1\n',
+        '.env.production': 'B=2\n',
+        '.env.example': 'TEMPLATE=1\n',
+        'src/multisig/actions.ts': 'export const fee = 2;\n'
+      },
+      (dir) => {
+        const run = runStep('Claude Code configuration from main', dir);
+        expect(run.status).toBe(0);
+        const left = readdirSync(dir);
+        for (const name of [
+          'bunfig.toml',
+          '.bunfig.toml',
+          '.npmrc',
+          '.env',
+          '.env.local',
+          '.env.production'
+        ]) {
+          expect(left).not.toContain(name);
+        }
+        expect(left).toContain('.env.example');
+        expect(left).toContain('src');
+      }
+    );
+  });
+});
+
+describe('INSTALL-21: code cannot hide as a binary file in the diff the reviewer reads', () => {
+  // gh is never reached here: the discussion part of the step may fail, the
+  // diff part is what this test reads.
+  const noGh = '#!/usr/bin/env bash\nexit 1\n';
+
+  const diffOf = (path: string, content: string) =>
+    withFolder((tools) => {
+      writeFileSync(join(tools, 'gh'), noGh);
+      chmodSync(join(tools, 'gh'), 0o755);
+      return withMerge({ [path]: content }, (dir) => {
+        const run = runStep('Write the diff for the reviewer', dir, {
+          GH_TOKEN: 'none',
+          PR_NUMBER: '1',
+          GITHUB_REPOSITORY: 'example/repository',
+          PATH: `${tools}:${process.env.PATH}`
+        });
+        expect(run.status).toBe(0);
+        return readFileSync(
+          join(dir, '.review-diff', 'files', `${path}.diff`),
+          'utf8'
+        );
+      });
+    });
+
+  it('shows the code of a file with a NUL byte whose kind is not on a list', () => {
+    const diff = diffOf(
+      'src/multisig/helper.jsx',
+      'export const send = (to) => wallet.sign(to);\n\u0000\n'
+    );
+    expect(diff).toContain('wallet.sign(to)');
+    expect(diff).not.toContain('Binary files');
+  });
+
+  it('leaves a picture to git, which still says that it changed (control)', () => {
+    const diff = diffOf(
+      'public/shots/x.png',
+      '\u0089PNG\r\n\u001a\n\u0000\u0000'
+    );
+    expect(diff).toContain('Binary files');
+  });
+});
