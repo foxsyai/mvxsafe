@@ -36,6 +36,29 @@ A new safe can be created from the interface too: the wallet signs the deploymen
 second transaction that hands the safe to itself. The guide at /guide walks through all of it
 with pictures of the live devnet site, taken by `scripts/capture/guide.mjs` with throwaway keys.
 
+## Check the site you use
+
+Every release is signed by the maintainers. With Node 22 or later and a clone of this repository, nothing
+to install:
+
+```bash
+node scripts/release/verify.mjs
+```
+
+It checks the signature of the newest release with the key in `release-key.pub`, then asks
+https://mvxsafe.io for every file of that release and compares each one, byte for byte, and for each page
+a visitor opens, which must be the released `index.html`. It ends with `OK` only if the site serves
+exactly what was signed. The key's fingerprint, which the script prints, is
+
+```
+SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e
+```
+
+It is FOXSY's one release key: the same key signs the updates of
+[foxleague-agent](https://github.com/foxsyai/foxleague-agent/blob/main/src/update/keys.ts), whose installed agents check every update against it. The footer of every page also names the commit it was
+built from, and a clean build of that commit gives the same files. How a release is made:
+[docs/RELEASING.md](docs/RELEASING.md).
+
 ## The contracts and why the SDK's multisig helper is not used
 
 Most multisigs deployed before 2025 run an **older multisig build**.

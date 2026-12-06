@@ -37,6 +37,9 @@ Adversarial audits run with an AI model, not by an outside firm. The proofs of t
 repository's code are the tests and scripts in `src/__audit__/`. None of this is a promise that no
 bug remains.
 
-The live site names its commit in `/version.txt`: a clean build of that commit with
+The live site names its commit in `/version.txt` and in the footer: a clean build of that commit with
 `pnpm install --frozen-lockfile` and `pnpm build-mainnet` gives the same files, which anyone can
-compare.
+compare. Every release is signed with the maintainers' Ed25519 key, fingerprint `SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e` (the same key FOXSY's
+foxleague-agent signs its updates with), and
+`node scripts/release/verify.mjs` checks that the live site serves exactly a signed release
+([docs/RELEASING.md](docs/RELEASING.md)).
