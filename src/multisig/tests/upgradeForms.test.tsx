@@ -122,7 +122,7 @@ describe('proposing an upgrade', () => {
       screen.getByText('Matches the code hash of the source.')
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Carrying it out will be given 25\.3M gas/)
+      screen.getByText(/Carrying it out will be given 78\.1M gas/)
     ).toBeInTheDocument();
     expect(propose()).toBeEnabled();
     await act(async () => {

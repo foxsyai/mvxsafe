@@ -363,16 +363,20 @@ describe('gas: never more than about 1.5 times what is needed', () => {
     expect(call.gasLimit).toBe(0n);
   });
 
-  test("upgrading to mvxvest's 26,540 bytes: 7.5M + 1.2 x 9M + 7M, about 1.2 times the 20.5M floor", () => {
-    // Measured on devnet: 8,264,045 used in the target's shard, the code's
-    // size not charged as data (b91b6190..., 778cc307..., f2fc033b...).
+  test("upgrading to mvxvest's 26,540 bytes: 7.5M + 52.8M for its data + 1.2 x 9M + 7M", () => {
+    // Measured on devnet: 8,264,045 used in the target's shard
+    // (b91b6190..., 778cc307..., f2fc033b...). Since VM hardening v1 (3 Dec
+    // 2026) the safe's shard also charges 1,000 a byte for the 53,101 bytes of
+    // upgradeContract@<code>@0500 past the first 256: the 25.3M of October
+    // would now run out in the safe.
     expect(upgradeNeed(26540)).toBe(8962000n);
     const plan = performPlan({ name: 'SCUpgradeFromSource', codeBytes: 26540 });
     expect(plan.simulate).toBe(false);
     if (plan.simulate) return;
-    expect(plan.gasLimit).toBe(25300000n);
+    expect(plan.gasLimit).toBe(78100000n);
     expect(plan.parts).toEqual({
       safe: SAFE_OWN_GAS,
+      data: 52845000n,
       call: 10754400n,
       callback: CALLBACK_GAS
     });
@@ -667,11 +671,11 @@ describe('mvxvest version 2: the token fee and the new EGLD fee', () => {
     );
   });
 
-  test("upgrading to version 2's 27,389 bytes needs about 9.2M, a 25.6M perform", () => {
+  test("upgrading to version 2's 27,389 bytes needs about 9.2M where it runs, an 80.2M perform with its data", () => {
     expect(upgradeNeed(27389)).toBe(9216700n);
     const plan = performPlan({ name: 'SCUpgradeFromSource', codeBytes: 27389 });
     if (plan.simulate) throw new Error('should be a budget');
-    expect(plan.gasLimit).toBe(25600000n);
+    expect(plan.gasLimit).toBe(80200000n);
   });
 });
 
@@ -679,14 +683,17 @@ describe('mvxvest version 2: the token fee and the new EGLD fee', () => {
 // upgrade used 8,501,645 where it ran and the callback 3,392,472, both exactly
 // devnet's. Mainnet's first upgrades had kept 118.5M until this measurement.
 describe('an upgrade on mainnet, measured', () => {
-  test('gets the budget devnet measured: 25.6M for version 2, 1.23 times its 20.8M floor', () => {
+  test("gets the budget devnet measured, and since VM hardening v1 its data's charge: 80.0M for version 2", () => {
     const plan = performPlan({ name: 'SCUpgradeFromSource', codeBytes: 27332 });
     if (plan.simulate) throw new Error('should be a budget');
-    expect(plan.gasLimit).toBe(25600000n);
+    expect(plan.gasLimit).toBe(80000000n);
     // What mainnet's upgrade used, with the margin, fits in what the call is given.
     expect(withMargin(8501645n)).toBeLessThanOrEqual(plan.parts.call);
-    // The safe's part (5.82M), the lock (6.46M) and the upgrade (8.50M) fit too.
-    expect(5820000n + 6458200n + 8501645n).toBeLessThan(plan.gasLimit);
+    // The safe's part (5.82M), the data's charge (54.43M), the lock (6.46M)
+    // and the upgrade (8.50M) fit too.
+    expect(5820000n + 54429000n + 6458200n + 8501645n).toBeLessThan(
+      plan.gasLimit
+    );
   });
 });
 

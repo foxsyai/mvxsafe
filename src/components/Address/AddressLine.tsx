@@ -34,6 +34,21 @@ export const AddressLine = ({
   const [draft, setDraft] = useState('');
   const [refused, setRefused] = useState(false);
 
+  // One line can be given another address, as the banner naming a safe's
+  // owner is when the owner changes: nothing of the address before stays, not
+  // its name, its herotag, or a name half typed for it (FIN-WEB-04, 5 Dec
+  // 2026). Reset during the render, before anything is shown for the new one.
+  const [shownFor, setShownFor] = useState(address);
+  if (shownFor !== address) {
+    setShownFor(address);
+    setLocalLabel(getLabel(address));
+    setHerotag('');
+    setEditing(false);
+    setDraft('');
+    setRefused(false);
+    setCopied(false);
+  }
+
   // A name typed in one place should appear everywhere it is shown.
   useEffect(() => {
     const refresh = () => setLocalLabel(getLabel(address));

@@ -1,10 +1,18 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AddressLine } from 'components/Address';
 import { Info, Tip } from 'components/Info';
 import { ActionChecks, performGas } from 'components/Pending/ActionChecks';
 import { HeldCancelKeys } from 'components/Pending/HeldCancelKeys';
 import { ProposePanel } from 'components/Propose';
+import { latestSend } from 'helpers/sends';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import {
   discardAction,
@@ -13,6 +21,10 @@ import {
   signAction,
   unsignAction
 } from 'multisig/actions';
+import {
+  FAILED_PERFORM_LABELS,
+  FAILED_PERFORM_WORDS
+} from 'multisig/failedPerform';
 import type { Inspection } from 'multisig/inspect';
 import {
   actionIdInData,
@@ -53,6 +65,9 @@ const pendingCard =
 const label = 'text-xs text-[#6B7280]';
 const grouped = (count: number) => count.toLocaleString('en-US');
 const HOLDINGS_ROWS = 20;
+// How long the cards' buttons wait after the cards changed places, so that a
+// press aimed at one card cannot land on the one that just took its place.
+const SETTLE_MS = 1500;
 
 /**
  * The route. It refuses anything that is not an address before touching the
@@ -121,6 +136,8 @@ const SafeView = ({ address }: { address: string }) => {
   const [stale, setStale] = useState(false);
   // True between a successful send and the read that shows its result.
   const [awaiting, setAwaiting] = useState(false);
+  // True for a moment after the cards changed places: see SETTLE_MS.
+  const [settling, setSettling] = useState(false);
   // What a performer typed as the gas of an action the network cannot simulate.
   const [gasText, setGasText] = useState<Record<number, string>>({});
 
@@ -149,6 +166,9 @@ const SafeView = ({ address }: { address: string }) => {
   // abandoned prompt that settles later must not release the one opened after
   // it (web audit BRW-08, 21 Oct 2026).
   const promptRef = useRef(0);
+  // The send the buttons wait for after it, and the newest wait (FIN-WEB-08).
+  const waitingFor = useRef(0);
+  const waitRef = useRef(0);
   const canPropose = role === 'BoardMember' || role === 'Proposer';
   const canSign = role === 'BoardMember';
 
@@ -272,7 +292,7 @@ const SafeView = ({ address }: { address: string }) => {
       setWanted(null);
       setWantedNote(
         found.status === 'finished'
-          ? `Action #${id} was carried out or discarded: the contract keeps nothing under that number, so nothing is waiting there.`
+          ? `Action #${id} was carried out or discarded: the contract keeps nothing under that number, so nothing is waiting there. A carry-out that failed can also have used it up: the history says how it went.`
           : `Action #${id} does not exist yet: the last one proposed is #${found.last}.`
       );
     },
@@ -466,7 +486,7 @@ const SafeView = ({ address }: { address: string }) => {
   const run = async (actionId: number, work: () => Promise<unknown>) => {
     // One wallet prompt at a time: every action button is disabled while this
     // runs, or a second transaction could be built on the same nonce (WEB-08).
-    if (walletOpen || awaiting) return;
+    if (walletOpen || awaiting || settling) return;
     const mine = ++promptRef.current;
     setWorking(actionId);
     setProblem('');
@@ -560,9 +580,13 @@ const SafeView = ({ address }: { address: string }) => {
       const touched: string[] | undefined = (event as CustomEvent).detail
         ?.addresses;
       if (touched && !touched.includes(address)) return;
+      // An earlier send's signal still reads the safe again, but the buttons
+      // go on waiting for the send they wait for (FIN-WEB-08).
+      const send: unknown = (event as CustomEvent).detail?.send;
+      const earlier = typeof send === 'number' && send < waitingFor.current;
       forget(address);
       load().then((fresh) => {
-        if (fresh && alive.current) setAwaiting(false);
+        if (fresh && alive.current && !earlier) setAwaiting(false);
       });
     };
     window.addEventListener('mvxsafe:settled', again);
@@ -573,10 +597,14 @@ const SafeView = ({ address }: { address: string }) => {
   // signAndSendTransactions. Should neither arrive, the buttons are released
   // after half a minute with one last read.
   const awaitNetwork = useCallback(() => {
+    // The send just made, and this wait: the half minute of an earlier wait
+    // does not end this one (FIN-WEB-08).
+    waitingFor.current = latestSend();
+    const mine = ++waitRef.current;
     setAwaiting(true);
     timers.current.push(
       setTimeout(() => {
-        if (!alive.current) return;
+        if (!alive.current || waitRef.current !== mine) return;
         setAwaiting(false);
         forget(address);
         load();
@@ -599,6 +627,35 @@ const SafeView = ({ address }: { address: string }) => {
       ? signedFirst
       : (a, b) => b.actionId - a.actionId
   );
+  // Which action each place on the page holds, top to bottom: the one asked
+  // for by its number, then the list. A read the visitor did not start can
+  // put another card under a pointer that was aimed at the one before, and a
+  // press would sign an action nobody read (FIN-WEB-07, 5 Dec 2026). So when
+  // a place that held a card holds another, every button of the cards waits a
+  // moment. Before the paint: the new order is never shown with live buttons.
+  const places = [
+    ...(wanted ? [wanted.actionId] : []),
+    ...cards
+      .filter((listed) => listed.actionId !== wanted?.actionId)
+      .map((listed) => listed.actionId)
+  ].join(',');
+  const placesBefore = useRef('');
+  const settleRef = useRef(0);
+  useLayoutEffect(() => {
+    const before = placesBefore.current ? placesBefore.current.split(',') : [];
+    const now = places ? places.split(',') : [];
+    placesBefore.current = places;
+    if (!before.some((id, place) => place < now.length && now[place] !== id)) {
+      return;
+    }
+    const mine = ++settleRef.current;
+    setSettling(true);
+    timers.current.push(
+      setTimeout(() => {
+        if (alive.current && settleRef.current === mine) setSettling(false);
+      }, SETTLE_MS)
+    );
+  }, [places]);
   const olderUnread = coverage?.olderUnread ?? 0;
   const olderKnown = coverage?.olderKnown ?? 0;
   const pendingCount =
@@ -626,6 +683,9 @@ const SafeView = ({ address }: { address: string }) => {
       : listed;
     const checksWaiting = Boolean(listed.checksDue && !answer);
     const checksFailed = Boolean(answer?.failed);
+    // A check found what no board should sign, such as a function name that
+    // hides arguments after "@" (FIN-CAL-01, 5 Dec 2026). Discard stays.
+    const checksHold = Boolean(answer?.hold);
     const gas = performGas(action.perform, gasText[action.actionId]);
     // An upgrade whose code the API did not return: its hash would be
     // the API's word and its gas unknown, so it is neither signed nor
@@ -733,7 +793,9 @@ const SafeView = ({ address }: { address: string }) => {
                 <Tip text='Takes your approval back. Possible for as long as the action is still waiting.'>
                   <button
                     type='button'
-                    disabled={walletOpen || stale || awaiting || held}
+                    disabled={
+                      walletOpen || settling || stale || awaiting || held
+                    }
                     onClick={() =>
                       run(action.actionId, () =>
                         unsignAction(signer, address, action.actionId)
@@ -751,12 +813,14 @@ const SafeView = ({ address }: { address: string }) => {
                     type='button'
                     disabled={
                       walletOpen ||
+                      settling ||
                       stale ||
                       awaiting ||
                       codeUnread ||
                       cannotUpgrade ||
                       checksWaiting ||
                       checksFailed ||
+                      checksHold ||
                       held
                     }
                     onClick={() =>
@@ -777,12 +841,14 @@ const SafeView = ({ address }: { address: string }) => {
                   type='button'
                   disabled={
                     walletOpen ||
+                    settling ||
                     stale ||
                     awaiting ||
                     codeUnread ||
                     cannotUpgrade ||
                     checksWaiting ||
                     checksFailed ||
+                    checksHold ||
                     held ||
                     Boolean(gas.problem)
                   }
@@ -814,6 +880,7 @@ const SafeView = ({ address }: { address: string }) => {
                 type='button'
                 disabled={
                   walletOpen ||
+                  settling ||
                   stale ||
                   awaiting ||
                   held ||
@@ -1413,7 +1480,28 @@ const SafeView = ({ address }: { address: string }) => {
                       }
                     )}
                   </td>
-                  <td className='px-4 py-3 text-white'>{entry.functionName}</td>
+                  <td className='px-4 py-3 text-white'>
+                    {entry.functionName}
+                    {/* A failed transaction says so, and a failed carry-out
+                        which kind it was (FIN-TXB-08, 5 Dec 2026). */}
+                    {(entry.status === 'fail' ||
+                      entry.status === 'invalid') && (
+                      <span
+                        className='ml-2 inline-block rounded bg-red-500/15 px-1.5 py-0.5 text-xs text-red-300'
+                        title={
+                          entry.failedAs
+                            ? FAILED_PERFORM_WORDS[entry.failedAs]
+                            : 'The network reports this transaction as failed.'
+                        }
+                      >
+                        {entry.status === 'invalid'
+                          ? 'invalid'
+                          : entry.failedAs
+                            ? FAILED_PERFORM_LABELS[entry.failedAs]
+                            : 'failed'}
+                      </span>
+                    )}
+                  </td>
                   <td className='px-4 py-3 font-mono text-xs text-[#6B7280]'>
                     {/* The same names as the board, never the raw address beside them. */}
                     <AddressLine

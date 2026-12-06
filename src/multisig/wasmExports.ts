@@ -3,6 +3,7 @@
 // contract is upgraded, and fails the upgrade when there is none, after every
 // signature (audit FND-04, 1 Nov 2026). The code comes from the API, so every
 // length in it is checked against what is really there.
+import { textOf } from './text';
 
 const HEADER = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 const EXPORT_SECTION = 7;
@@ -46,7 +47,7 @@ export const wasmFunctionExports = (code: Uint8Array): string[] | null => {
         const kind = code[at++];
         if (number() === null || at > end) return null;
         if (kind === FUNCTION_EXPORT) {
-          names.push(new TextDecoder().decode(name));
+          names.push(textOf(name));
         }
       }
       if (at !== end) return null;

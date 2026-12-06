@@ -72,7 +72,7 @@ export const HeldCancelKeys = ({
       <p className='flex items-center text-[#9AA0A6]'>
         mvxvest cancel keys: {keys.length}
         {keys.more ? ' or more' : ''}
-        <Info text="One for each cancelable vesting this safe created. With a key the board can stop that vesting: what has vested stays the beneficiary's, the rest comes back to the safe. Propose it under Cancel a vesting." />
+        <Info text="The safe gets one for each cancelable vesting it creates, and anyone can send it one of theirs: each says who created its vesting. With a key the board can stop that vesting: what has vested stays the beneficiary's, the rest comes back to the safe. Propose it under Cancel a vesting." />
       </p>
       <ul className='mt-1 space-y-1 text-xs text-[#6B7280]'>
         {keys.map((key) => (
@@ -89,6 +89,14 @@ export const HeldCancelKeys = ({
                 </span>
                 , {amount(key.vesting.vested, key.vesting.token)} vested
                 {key.vesting.cancelledAt > 0 ? ', cancelled' : ''}
+                {key.vesting.creator !== safe && (
+                  <span className='text-[#FBBF24]'>
+                    {' '}
+                    (created by{' '}
+                    <span className='font-mono'>{key.vesting.creator}</span>,
+                    not this safe)
+                  </span>
+                )}
               </>
             ) : key.unread ? (
               'its vesting could not be read just now'

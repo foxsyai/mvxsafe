@@ -26,6 +26,7 @@ import { pinnedMvxvest } from 'multisig/vestingReads';
 import { explainWalletFailure } from 'multisig/walletFailure';
 import { CallForm } from './CallForm';
 import { CancelVestingForm } from './CancelVestingForm';
+import { usePromptGate } from './shared';
 import { UpgradeForm } from './UpgradeForm';
 import { VestingForm } from './VestingForm';
 
@@ -141,6 +142,9 @@ export const ProposePanel = ({
   const [quorum, setQuorum] = useState('');
   const [busy, setBusy] = useState(false);
   const [stuck, setStuck] = useState(false);
+  // One wallet prompt at a time for the panel and every form in it: the page
+  // hears of each through onBusyChange (FIN-WEB-05).
+  const gate = usePromptGate(onBusyChange);
   const [error, setError] = useState('');
 
   // An xPortal request dismissed on the phone never comes back as a refusal, so
@@ -194,8 +198,9 @@ export const ProposePanel = ({
       return;
     }
     if (disabled) return;
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     let reachedWallet = false;
     let sent = false;
     try {
@@ -266,14 +271,16 @@ export const ProposePanel = ({
       setAmount('');
       setQuorum('');
     } catch (failure: unknown) {
-      setError(
-        failure instanceof FormError
-          ? failure.message
-          : explainWalletFailure(failure, 'The proposal')
-      );
+      if (!gate.newerOpen(mine)) {
+        setError(
+          failure instanceof FormError
+            ? failure.message
+            : explainWalletFailure(failure, 'The proposal')
+        );
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
     // Read the chain again after any attempt the wallet saw: a proposal whose
     // answer was lost may be on chain, and proposing it again would put a
     // second identical action in front of the board (web audit WEB-07).
@@ -334,6 +341,9 @@ export const ProposePanel = ({
           <Tip key={tab.kind} text={EXPLAIN[tab.kind]}>
             <button
               type='button'
+              // A form with a prompt open stays on the page, with its
+              // "start over" (FIN-WEB-05).
+              disabled={gate.prompting}
               onClick={() => setKind(tab.kind)}
               className={
                 kind === tab.kind
@@ -359,7 +369,7 @@ export const ProposePanel = ({
           tokens={tokens}
           disabled={disabled}
           disabledReason={disabledReason}
-          onBusyChange={onBusyChange}
+          prompt={gate}
           onProposed={onProposed}
         />
       )}
@@ -369,7 +379,7 @@ export const ProposePanel = ({
           signer={signer}
           disabled={disabled}
           disabledReason={disabledReason}
-          onBusyChange={onBusyChange}
+          prompt={gate}
           onProposed={onProposed}
         />
       )}
@@ -380,7 +390,7 @@ export const ProposePanel = ({
             signer={signer}
             disabled={disabled}
             disabledReason={disabledReason}
-            onBusyChange={onBusyChange}
+            prompt={gate}
             onProposed={onProposed}
           />
         ) : (
@@ -389,7 +399,7 @@ export const ProposePanel = ({
             signer={signer}
             disabled={disabled}
             disabledReason={disabledReason}
-            onBusyChange={onBusyChange}
+            prompt={gate}
             onProposed={onProposed}
           />
         ))}
@@ -512,7 +522,7 @@ export const ProposePanel = ({
             <Tip text='Puts the request in front of the board. Your wallet will ask you to sign this proposal, which costs a small network fee and moves nothing by itself.'>
               <button
                 type='button'
-                disabled={busy || disabled}
+                disabled={busy || disabled || gate.prompting}
                 onClick={submit}
                 className='rounded-lg bg-[#FF6E0A] px-5 py-2 text-sm font-semibold text-black hover:bg-[#ff8534] disabled:opacity-50'
               >
@@ -529,9 +539,10 @@ export const ProposePanel = ({
                   type='button'
                   onClick={() => {
                     // The whole page waits on this form, not only the form
-                    // (web audit BRW-09).
+                    // (web audit BRW-09), and an answer that comes later
+                    // frees nothing (FIN-WEB-05).
                     setBusy(false);
-                    onBusyChange?.(false);
+                    gate.giveUp();
                   }}
                   className='text-[#FF6E0A] hover:underline'
                 >

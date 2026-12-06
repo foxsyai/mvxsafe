@@ -2,12 +2,17 @@ import { setAccountNonce } from '@multiversx/sdk-dapp/out/store/actions/account/
 import {
   getAccountProvider,
   getLatestNonce,
+  SignedTransactionType,
   Transaction,
   TransactionComputer,
   TransactionManager,
   TransactionsDisplayInfoType
 } from 'lib';
+import { GUARDIAN_GAS } from 'multisig/gas';
+import { LOST_ANSWER } from 'multisig/lostAnswer';
 import { api } from 'multisig/network';
+import { nextSend } from './sends';
+import { openSettledSession } from './settleTrackedTransactions';
 
 type SignAndSendTransactionsProps = {
   transactions: Transaction[];
@@ -85,8 +90,11 @@ export const GAS_PRICE_CEILING = 10n;
  * guardian's two-factor page or a relay, and was sent as it came (tx audit
  * TXB-02, 1 Nov 2026). The version, the options and the signatures may differ:
  * a guardian added on the way is the wallet doing its work, one replaced is not.
- * So may the gas limit go up, as a guardian's does. Down it may not: a perform
- * with less than it was given runs out where it runs, and the action is used up.
+ * So may the gas limit go up, by a guardian's 50,000 and no more: the network
+ * refunds nothing above ten times the gas a call uses, so the network's
+ * maximum at ten times the price cost a signer 0.06 EGLD for one signature
+ * (FIN-TXB-05, 5 Dec 2026). Down it may not: a perform with less than it was
+ * given runs out where it runs, and the action is used up.
  * The gas price may go up to the ceiling above. The nonce may not change at all:
  * sdk-dapp sets it before the wallet sees the transaction, and one moved ahead
  * waits in the pool and runs when the gap fills, at a moment nobody chose (SNP-02).
@@ -106,6 +114,9 @@ const differenceFrom = (
       if (back[field] !== value) return FIELD_NAMES[field];
     }
     if (BigInt(signed[at].gasLimit) < gasLimits[at]) return 'its gas limit';
+    if (BigInt(signed[at].gasLimit) > gasLimits[at] + GUARDIAN_GAS) {
+      return 'its gas limit';
+    }
     if (BigInt(signed[at].gasPrice) > gasPrices[at] * GAS_PRICE_CEILING) {
       return 'its gas price';
     }
@@ -135,9 +146,7 @@ export const signOnly = async (transactions: Transaction[]) => {
 
 /** The request ended without the network's answer, which is no answer at all. */
 export const isLostAnswer = (failure: unknown) =>
-  /timeout|timed out|network ?error|failed to fetch|socket hang up|ECONN/i.test(
-    String((failure as any)?.message ?? failure ?? '')
-  );
+  LOST_ANSWER.test(String((failure as any)?.message ?? failure ?? ''));
 
 const hashOf = (transaction: Transaction) =>
   new TransactionComputer().computeTransactionHash(transaction);
@@ -227,18 +236,38 @@ export const trackSent = async (
   const addresses = [
     ...new Set(signed.map((transaction) => transaction.receiver.toBech32()))
   ];
+  // Its number, which its signals carry (FIN-WEB-08).
+  const send = nextSend();
   let settledAt = 0;
   const settled = async () => {
     settledAt = Date.now();
     window.dispatchEvent(
-      new CustomEvent('mvxsafe:settled', { detail: { addresses } })
+      new CustomEvent('mvxsafe:settled', { detail: { addresses, send } })
     );
   };
   // The clock is a safety net: skipped when the SDK reported it moments ago.
   const settledOnClock = () => {
     if (Date.now() - settledAt > 5000) settled();
   };
-  const sessionId = await TransactionManager.getInstance().track(sent, {
+  // What is followed is what was signed, under the hash of its own bytes: the
+  // API's answer to the send could name another transaction, none, or another
+  // nonce, and the toast, the settler and the next nonce followed it
+  // (FIN-TXB-02, 5 Dec 2026). An answer that names another hash is said.
+  const ours = sentWithoutAnswer(signed);
+  const answered = (Array.isArray(sent) ? sent.flat() : []) as {
+    hash?: string;
+  }[];
+  ours.forEach((transaction, at) => {
+    const named = answered[at]?.hash;
+    if (named !== (transaction as { hash?: string }).hash) {
+      console.error(
+        `mvxsafe: the API answered the send of ${String((transaction as { hash?: string }).hash)} with ${String(named)}; the toast follows what was signed.`
+      );
+    }
+  });
+  // Settled by mvxsafe's settler alone, which asks the nodes first
+  // (FIN-TXB-01, 5 Dec 2026).
+  const sessionId = openSettledSession(ours as SignedTransactionType[], {
     transactionsDisplayInfo,
     onSuccess: settled,
     onFail: settled

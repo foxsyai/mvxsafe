@@ -16,7 +16,10 @@
 import { Address } from '@multiversx/sdk-core';
 import { codeHashOf } from './legacyCalls';
 import { api, networkName } from './network';
+import { textOf } from './text';
+import { u64Of } from './u64';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
+import { wireCall } from './wireCall';
 
 const DO_NOT_SIGN = 'Do not sign without checking it in the explorer.';
 
@@ -78,7 +81,7 @@ export const visible = (text: string): string =>
       `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`
   );
 
-const decodeText = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const decodeText = (bytes: Uint8Array) => textOf(bytes);
 
 // --- amounts -----------------------------------------------------------------
 
@@ -291,7 +294,7 @@ const describeOnItself = async (
       const what = await tokenAmount(
         args[0],
         bytesToBigInt(args[2]),
-        bytesToBigInt(args[1])
+        u64Of(args[1])
       );
       const then =
         args.length > 4
@@ -302,14 +305,14 @@ const describeOnItself = async (
     case 'MultiESDTNFTTransfer': {
       // receiver, count, count times (token, nonce, amount), then optionally a call
       if (args.length < 2 || args[0].length !== 32) return null;
-      const count = Number(bytesToBigInt(args[1]));
+      const count = Number(u64Of(args[1]));
       if (!Number.isInteger(count) || count < 1 || args.length < 2 + count * 3)
         return null;
       const parts: string[] = [];
       for (let at = 0; at < count; at++) {
         const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
         parts.push(
-          await tokenAmount(token, bytesToBigInt(amount), bytesToBigInt(nonce))
+          await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
         );
       }
       const rest = args.slice(2 + count * 3);
@@ -549,8 +552,15 @@ export const tokenInCall = (to: string, args: Uint8Array[]): string | null => {
 // --- calls on the safe itself ------------------------------------------------
 
 /** An action id as it travels: a u32, on its own. Null for anything else. */
-const actionIdOf = (args: Uint8Array[]): bigint | null =>
-  args.length === 1 && args[0].length <= 4 ? bytesToBigInt(args[0]) : null;
+// An action id or a quorum, a usize to the contract: 32 bits on its wasm, and
+// any number of leading zero bytes before them (devnet, audit FIN-SGN-04,
+// 5 Dec 2026). Read only by length, a padded id read as an address.
+const actionIdOf = (args: Uint8Array[]): bigint | null => {
+  if (args.length !== 1) return null;
+  const first = args[0].findIndex((byte) => byte !== 0);
+  const significant = first < 0 ? 0 : args[0].length - first;
+  return significant <= 4 ? bytesToBigInt(args[0]) : null;
+};
 
 const addressOf = (args: Uint8Array[]): string | null =>
   args.length === 1 && args[0].length === 32
@@ -695,6 +705,26 @@ const describeCall = async (
 ): Promise<string> => {
   const { to, egld, endpoint, args } = readCall(data);
   if (!to || egld === null) return `Unreadable action. ${DO_NOT_SIGN}`;
+
+  // A name with "@" in it carries arguments of its own, and the network runs
+  // the call they make, which is what is said (audit FIN-CAL-01, 5 Dec 2026).
+  const wire = wireCall(endpoint, args);
+  if (wire.carried > 0) {
+    const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+    if (wire.unreadable) {
+      return `Unreadable call to ${to}: its function name has "@" in it, followed by ${count} that no node can read. ${DO_NOT_SIGN}`;
+    }
+    const real = await describeCall(
+      { ...data, endpoint_name: wire.endpoint, arguments: wire.args },
+      safe,
+      route
+    );
+    const said = real.endsWith(DO_NOT_SIGN)
+      ? real.slice(0, -DO_NOT_SIGN.length).trimEnd().replace(/\.$/, '')
+      : real;
+    return `${said}. Its function name hides ${count} after "@", and this is what the network runs; mvxsafe never proposes such a name. ${DO_NOT_SIGN}`;
+  }
+
   const name = decodeText(endpoint);
   const alsoEgld =
     egld > 0n ? `, sending ${formatUnits(egld, 18)} EGLD with it` : '';
@@ -744,6 +774,12 @@ const describeCall = async (
       (flags.upgradeable ? '' : ': it can never be changed again, by anyone') +
       `. ${DO_NOT_SIGN}`
     );
+  }
+
+  // A contract destroyed by its owner: the network deletes it, and with it
+  // whatever it holds (audit FIN-SGN-06, 5 Dec 2026).
+  if (name === 'deleteContract') {
+    return `Destroy ${to === safe ? `THIS SAFE (${to})` : `the contract ${to}`} for good: the network deletes its code and storage, and whatever it still holds may be lost with it${alsoEgld}. ${DO_NOT_SIGN}`;
   }
 
   // The one built-in a call may name, harmless: it pays the contract's

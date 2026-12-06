@@ -51,8 +51,12 @@ import {
   GIVE_UP_MS,
   LOOK_EVERY_MS,
   NetworkAnswer,
+  openSettledSession,
+  QUICK_LOOK_MS,
   readTransaction,
-  SESSION_MAX_AGE_MS
+  SESSION_MAX_AGE_MS,
+  UNHEARD_MS,
+  WORD_LOOKS
 } from '../settleTrackedTransactions';
 
 const SAFE = 'erd1qqqqqqqqqqqqqpgqvhmkludyju7m9acwpfchadgeux9h0xa2mg8s523mc5';
@@ -234,7 +238,8 @@ describe('a toast sdk-dapp cannot settle', () => {
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
-  it('fails the toast with the contract’s own message', async () => {
+  // The app's own words lead, so a contract's never stand alone (FIN-TXB-03).
+  it('fails the toast with the app’s words, then the contract’s own message', async () => {
     const hash = newHash();
     const { sessionId, onSuccess, onFail } = newSession([hash]);
     refused();
@@ -248,7 +253,9 @@ describe('a toast sdk-dapp cannot settle', () => {
     clock += FIRST_LOOK_MS;
     await settler.tick();
     expect(statusOf(sessionId)).toBe('fail');
-    expect(session(sessionId).errorMessage).toBe('action does not exist');
+    expect(session(sessionId).errorMessage).toBe(
+      'Proposing failed: action does not exist'
+    );
     expect(session(sessionId).transactions[0].status).toBe('fail');
     expect(onFail).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
@@ -341,6 +348,210 @@ describe('a session the settler took back to processing', () => {
     wall += 2 * SESSION_MAX_AGE_MS;
     await settler.tick();
     expect(statusOf(sessionId)).toBe('timedOut');
+  });
+});
+
+describe('a session opened here at send (FIN-TXB-01)', () => {
+  // sdk-dapp's tracker settled every "sent" session from the API's index
+  // alone, and the settler left its verdict standing: the nodes were never
+  // asked on the path nearly every toast takes.
+  const opened = (hash: string) => {
+    wall += 1000;
+    const onSuccess = jest.fn(async () => undefined);
+    const onFail = jest.fn(async () => undefined);
+    const sessionId = openSettledSession(
+      [
+        {
+          hash,
+          status: 'pending',
+          sender: SIGNER,
+          receiver: SAFE,
+          nonce: 100,
+          value: '0',
+          gasLimit: 30_000_000,
+          gasPrice: 1_000_000_000,
+          chainID: 'D',
+          version: 2,
+          data: ''
+        } as any
+      ],
+      {
+        transactionsDisplayInfo: {
+          processingMessage: 'Carrying out action 12...',
+          errorMessage: 'Carrying out action 12 failed',
+          successMessage: 'Carrying out action 12 done'
+        },
+        onSuccess,
+        onFail
+      }
+    );
+    return { sessionId, onSuccess, onFail };
+  };
+
+  it('shows a processing toast that sdk-dapp never settles, whatever the index says', async () => {
+    const hash = newHash();
+    const { sessionId } = opened(hash);
+    expect(toastShown(sessionId)).toBe(true);
+    get.mockResolvedValue({ data: [{ txHash: hash, status: 'success' }] });
+    await sdkPolls(3);
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+    expect(statusOf(sessionId)).not.toBe('success');
+  });
+
+  it("is settled by the nodes' answer, with the app's words first", async () => {
+    const hash = newHash();
+    const { sessionId, onFail } = opened(hash);
+    network.set(hash, { status: 'fail', returnMessage: 'not enough gas' });
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(session(sessionId).transactionsDisplayInfo?.errorMessage).toBe(
+      'Carrying out action 12 failed: not enough gas'
+    );
+    expect(onFail).toHaveBeenCalledTimes(1);
+  });
+
+  it('is looked at quickly in its first minute, then as before', async () => {
+    const hash = newHash();
+    opened(hash);
+    network.set(hash, { status: 'pending' });
+    // Sessions earlier cases left open are read too: count this one's reads.
+    const reads = () => read.mock.calls.filter(([asked]) => asked === hash);
+    await settler.tick();
+    expect(reads()).toHaveLength(1);
+    clock += QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(2);
+    clock += 60_000;
+    await settler.tick();
+    expect(reads()).toHaveLength(3);
+    clock += QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(3);
+    clock += LOOK_EVERY_MS - QUICK_LOOK_MS;
+    await settler.tick();
+    expect(reads()).toHaveLength(4);
+  });
+
+  it('never known to the network: shown timed out, and back once the network holds it', async () => {
+    const hash = newHash();
+    const { sessionId, onSuccess } = opened(hash);
+    for (let at = 0; at <= UNHEARD_MS; at += LOOK_EVERY_MS) {
+      await settler.tick();
+      clock += LOOK_EVERY_MS;
+    }
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('timedOut');
+
+    network.set(hash, { status: 'pending' });
+    clock += LOOK_EVERY_MS;
+    await settler.tick();
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+
+    network.set(hash, { status: 'success' });
+    clock += LOOK_EVERY_MS;
+    await settler.tick();
+    expect(statusOf(sessionId)).toBe('success');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('heard of in time: never shown as timed out while the network works on it', async () => {
+    const hash = newHash();
+    const { sessionId } = opened(hash);
+    network.set(hash, { status: 'pending' });
+    for (let at = 0; at <= 2 * UNHEARD_MS; at += LOOK_EVERY_MS) {
+      await settler.tick();
+      expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+      clock += LOOK_EVERY_MS;
+    }
+  });
+});
+
+describe('a failed carry-out (FIN-TXB-07)', () => {
+  // The network calls a carry-out failed also when the safe's call went
+  // through and a later step failed: the toast says which kind it was.
+  const failedPerform = jest.fn();
+  let own: ReturnType<typeof createSettler>;
+  beforeEach(() => {
+    failedPerform.mockReset();
+    own = createSettler({
+      read,
+      failedPerform,
+      now: () => clock,
+      wallNow: () => wall,
+      soon
+    });
+  });
+  afterEach(() => own.stop());
+
+  const carriedOut = (data: string) => {
+    const hash = newHash();
+    wall += 1000;
+    const sessionId = openSettledSession(
+      [
+        {
+          hash,
+          status: 'pending',
+          sender: SIGNER,
+          receiver: SAFE,
+          nonce: 100,
+          value: '0',
+          gasLimit: 30_000_000,
+          gasPrice: 1_000_000_000,
+          chainID: 'D',
+          version: 2,
+          data: Buffer.from(data).toString('base64')
+        } as any
+      ],
+      {
+        transactionsDisplayInfo: {
+          processingMessage: 'Carrying out action 12...',
+          errorMessage: 'Carrying out action 12 failed',
+          successMessage: 'Carrying out action 12 done'
+        }
+      }
+    );
+    network.set(hash, { status: 'fail', returnMessage: 'not enough gas' });
+    return { hash, sessionId };
+  };
+  const title = (sessionId: string) =>
+    session(sessionId).transactionsDisplayInfo?.errorMessage;
+
+  it('is held back until the record says what happened, then says it', async () => {
+    const { hash, sessionId } = carriedOut('performAction@0c');
+    failedPerform
+      .mockResolvedValueOnce({ ready: false })
+      .mockResolvedValue({ ready: true, kind: 'delivered' });
+    await own.tick();
+    expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+    clock += QUICK_LOOK_MS;
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(failedPerform).toHaveBeenLastCalledWith(hash, SAFE);
+    expect(title(sessionId)).toBe(
+      "Carrying out action 12 failed: not enough gas. The safe's call went through: what it sent is gone and the action is used up. Check the balances before proposing it again."
+    );
+  });
+
+  it(`is said as failed, without more, when the record is not final after ${WORD_LOOKS} looks`, async () => {
+    const { sessionId } = carriedOut('performAction@0c');
+    failedPerform.mockResolvedValue({ ready: false });
+    for (let look = 1; look < WORD_LOOKS; look++) {
+      await own.tick();
+      expect(getIsTransactionPending(statusOf(sessionId))).toBe(true);
+      clock += QUICK_LOOK_MS;
+    }
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(title(sessionId)).toBe(
+      'Carrying out action 12 failed: not enough gas'
+    );
+  });
+
+  it('a failure that is not a carry-out is not looked up', async () => {
+    const { sessionId } = carriedOut('sign@0c');
+    await own.tick();
+    expect(statusOf(sessionId)).toBe('fail');
+    expect(failedPerform).not.toHaveBeenCalled();
   });
 });
 

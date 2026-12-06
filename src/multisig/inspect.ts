@@ -11,6 +11,7 @@ import {
   DELEGATION_MANAGER_SC,
   describeMetadata,
   ESDT_SYSTEM_SC,
+  formatUnits,
   metadataChanges,
   metadataOf,
   readTokenOperation,
@@ -20,10 +21,12 @@ import {
 } from './describe';
 import {
   GasError,
+  MAX_GAS,
   measureCall,
   MeasuredHow,
   performPlan,
-  PerformPlan
+  PerformPlan,
+  TRANSFER_EXECUTE_DATA_LIMIT
 } from './gas';
 import {
   isSystemContract,
@@ -32,12 +35,15 @@ import {
   shardOf
 } from './legacyCalls';
 import { api, cached, chainId, networkProvider } from './network';
+import { textOf } from './text';
+import { beyondU64, u64Of } from './u64';
 import { readVestingCall } from './vesting';
 import {
   inspectVesting,
   keyLeavingChecks,
   VestingDetails
 } from './vestingCard';
+import { WireCall, wireCall } from './wireCall';
 
 export type Tone = 'ok' | 'warn' | 'bad';
 
@@ -92,6 +98,8 @@ export interface Inspection {
   perform: PerformPlan;
   /** The checks could not be run: the card says so and holds Sign. */
   failed?: boolean;
+  /** A check found what no board should sign: Sign and Carry it out stay held. */
+  hold?: boolean;
   /** For a vesting action: every vesting it creates, or the key it cancels with. */
   vesting?: VestingDetails;
 }
@@ -119,7 +127,7 @@ export const inspectUpgrade = async (
   fields: any[],
   safe: string
 ): Promise<Inspection> => {
-  const [targetValue, , sourceValue, metadataValue] = fields;
+  const [targetValue, , sourceValue, metadataValue, argValues] = fields;
   const target = asAddress(targetValue);
   const source = asAddress(sourceValue);
   const flags = metadataOf(metadataValue);
@@ -310,6 +318,21 @@ export const inspectUpgrade = async (
     });
   }
 
+  // The code travels as the call's data, charged in the safe's shard since VM
+  // hardening v1 (3 Dec 2026): a source too large for one transaction can no
+  // longer be upgraded to from a safe.
+  const upgradePlan = performPlan({
+    name: 'SCUpgradeFromSource',
+    codeBytes: sourceFacts?.codeBytes || undefined,
+    metadataBytes: bytesOf(metadataValue)?.length ?? 2,
+    argBytes: (argValues ?? []).map((arg: any) => bytesOf(arg)?.length ?? 0)
+  });
+  if (!upgradePlan.simulate && upgradePlan.gasLimit > MAX_GAS) {
+    checks.push({
+      tone: 'bad',
+      text: `The source's code is too large to upgrade to from a safe: the network charges the safe for every byte of it, and carrying this out would need ${upgradePlan.gasLimit.toLocaleString('en-US')} gas, more than one transaction may use. Do not sign it.`
+    });
+  }
   return {
     checks,
     upgrade: {
@@ -328,18 +351,90 @@ export const inspectUpgrade = async (
       sourceShard,
       safeShard
     },
-    perform: performPlan({
-      name: 'SCUpgradeFromSource',
-      codeBytes: sourceFacts?.codeBytes || undefined
-    })
+    perform: upgradePlan
   };
+};
+
+/**
+ * A deploy from a source: the network copies the source's code as it is when
+ * this is carried out, and runs its init with the EGLD it carries. So the
+ * source is checked as an upgrade's source is (audit FIN-SGN-03, 5 Dec 2026).
+ * mvxsafe never proposes one: it comes from another tool.
+ */
+export const inspectDeploy = async (
+  fields: any[],
+  safe: string
+): Promise<Inspection> => {
+  const [amountValue, sourceValue] = fields;
+  const source = asAddress(sourceValue);
+  const egld = toBigInt(amountValue) ?? 0n;
+  const safeShard = shardOf(safe);
+  const sourceShard = source ? shardOf(source) : -1;
+  const perform = performPlan({ name: 'SCDeployFromSource' });
+  const checks: Check[] = [
+    sourceShard === safeShard
+      ? {
+          tone: 'ok',
+          text: `The source is in shard ${sourceShard}, the safe's own shard.`
+        }
+      : {
+          tone: 'bad',
+          text: `The source is in shard ${sourceShard} and the safe in shard ${safeShard}. Carrying this out will fail after the signatures and use the action up. Do not sign it.`
+        }
+  ];
+
+  let facts: AccountFacts | null = null;
+  try {
+    facts = await readAccountFacts(source);
+  } catch {
+    // Said below, and held until it is read.
+  }
+  if (!facts || facts.codeUnread) {
+    checks.push({
+      tone: 'bad',
+      text: "The source's code could not be read just now, so what the new contract would run is not shown. Check again before signing."
+    });
+    return { checks, perform, failed: true };
+  }
+  if (facts.codeHashMismatch) {
+    checks.push({
+      tone: 'bad',
+      text: "The code hash the network's API states for the source does not match the code it returned. Check it on another explorer before signing."
+    });
+  }
+  const paid =
+    egld > 0n
+      ? `, and its init would run with the ${formatUnits(egld, 18)} EGLD this sends`
+      : '';
+  if (!facts.codeHash) {
+    checks.push({
+      tone: 'bad',
+      text: 'The source holds no code. Carrying this out would fail after the signatures and use the action up.'
+    });
+  } else if (!facts.metadata && facts.ownerAddress !== safe) {
+    checks.push({
+      tone: 'warn',
+      text: `The network's API does not say whether the source is upgradeable. If it is, its owner ${facts.ownerAddress || '(unknown)'} can replace its code before this is carried out. Check it on another explorer before signing.`
+    });
+  } else if (facts.metadata?.upgradeable && facts.ownerAddress !== safe) {
+    checks.push({
+      tone: 'bad',
+      text: `The source is upgradeable: its owner ${facts.ownerAddress || '(unknown)'} can replace its code before this is carried out. The new contract would get whatever code is there then${paid}. A source should be deployed not upgradeable.`
+    });
+  } else {
+    checks.push({
+      tone: 'ok',
+      text: `The new contract gets the source's code, hash ${facts.codeHash}, which ${facts.ownerAddress === safe ? 'only this board can change' : 'nobody can change: the source is not upgradeable'}.`
+    });
+  }
+  return { checks, perform };
 };
 
 // --- calls -------------------------------------------------------------------
 
 /** "setFee@2386f26fc10000": the call as the safe will send it. */
 export const callData = (endpoint: Uint8Array, args: Uint8Array[]) =>
-  [new TextDecoder().decode(endpoint), ...args.map(hexOf)].join('@');
+  [textOf(endpoint), ...args.map(hexOf)].join('@');
 
 /** A call tried as the safe: what it needs, how that was found, or why it fails. */
 export type Trial =
@@ -467,6 +562,11 @@ export const builtInChecks = (
       tone: 'bad',
       text: 'This replaces the contract\'s code with code carried in the proposal itself, not copied from a source. Its code hash is in the sentence above; a large code cannot be carried out at all. mvxsafe proposes upgrades only through "Upgrade a contract".'
     });
+  } else if (name === 'deleteContract') {
+    checks.push({
+      tone: 'bad',
+      text: `This destroys ${to === safe ? 'THIS SAFE' : 'the contract'} for good: the network deletes its code and storage, and whatever it still holds may be lost with it. It cannot be undone. mvxsafe never proposes it.`
+    });
   } else if (name === 'ChangeOwnerAddress') {
     checks.push({
       tone: 'bad',
@@ -528,14 +628,11 @@ export const selfCallChecks = (name: string, egld: bigint): Check[] => {
  * argument, ESDTNFTTransfer's fifth, MultiESDTNFTTransfer's after its tokens.
  */
 const functionAfterTransfer = (name: string, args: Uint8Array[]): string => {
-  const text = (bytes?: Uint8Array) =>
-    bytes ? new TextDecoder().decode(bytes) : '';
+  const text = (bytes?: Uint8Array) => (bytes ? textOf(bytes) : '');
   if (name === 'ESDTTransfer') return text(args[2]);
   if (name === 'ESDTNFTTransfer') return text(args[4]);
   if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
-    let count = 0;
-    for (const byte of args[1]) count = count * 256 + byte;
-    return text(args[2 + count * 3]);
+    return text(args[2 + Number(u64Of(args[1])) * 3]);
   }
   return '';
 };
@@ -588,6 +685,61 @@ const storedActionBytes = (
 };
 
 /**
+ * A function name with "@" in it. The receiving node reads what follows the
+ * "@" as arguments, so the call it runs is not the one the name shows: a
+ * built-in can hide there and send the safe's tokens (audit FIN-CAL-01,
+ * 5 Dec 2026). mvxsafe's form never proposes one, and the card holds Sign.
+ */
+const hiddenArgumentsCheck = (wire: WireCall): Check => {
+  const called = visible(textOf(wire.endpoint));
+  const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+  if (wire.unreadable) {
+    return {
+      tone: 'bad',
+      text: `Its function name has "@" in it, followed by ${count} that no node can read${called ? '' : ', and names no function'}. It would fail, or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+    };
+  }
+  const builtIn = PROTOCOL_BUILTINS.has(called)
+    ? ` ${called} is a built-in function of the network.`
+    : '';
+  return {
+    tone: 'bad',
+    text: `Its function name hides ${count} after "@". The network runs ${called} with them, as the sentence above says, not the name shown.${builtIn} mvxsafe never proposes such a name. Sign and Carry it out are held.`
+  };
+};
+
+/**
+ * A nonce or a token count written as more than a 64-bit number (audits
+ * FIN-SGN-02 and FIN-CAL-03, 5 Dec 2026). The network reads a nonce's last 8
+ * bytes, so the sentence names the nonce that moves; it refuses such a count
+ * today. mvxsafe never writes either that way, and the card holds Sign.
+ */
+const beyondU64Checks = (name: string, args: Uint8Array[]): Check[] => {
+  const checks: Check[] = [];
+  const nonces: Uint8Array[] = [];
+  if (name === 'ESDTNFTTransfer' && args.length >= 2) nonces.push(args[1]);
+  if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
+    if (beyondU64(args[1])) {
+      checks.push({
+        tone: 'bad',
+        text: `The number of tokens it sends is written as more than a 64-bit number. The network refuses such a count today; older versions of its code read only the last 8 bytes, ${u64Of(args[1])}. mvxsafe never writes a count that way. Sign and Carry it out are held.`
+      });
+    }
+    const count = u64Of(args[1]);
+    for (let at = 0n; at < count && 3 + Number(at) * 3 < args.length; at++) {
+      nonces.push(args[3 + Number(at) * 3]);
+    }
+  }
+  for (const nonce of nonces.filter(beyondU64)) {
+    checks.push({
+      tone: 'bad',
+      text: `A nonce is written as more than a 64-bit number. The network reads only its last 8 bytes, so it moves nonce ${u64Of(nonce)}, as the sentence says, not the number written. mvxsafe never writes a nonce that way. Sign and Carry it out are held.`
+    });
+  }
+  return checks;
+};
+
+/**
  * A call that leaves the safe: whom it goes to, whether it works when the safe
  * sends it, and the gas a perform gets from that.
  */
@@ -599,21 +751,48 @@ export const inspectCall = async (
   const to = asAddress(data?.to);
   const egld = toBigInt(data?.egld_amount) ?? 0n;
   const endpoint = bytesOf(data?.endpoint_name) ?? new Uint8Array(0);
-  const args: Uint8Array[] = (data?.arguments ?? []).map(
+  const storedArgs: Uint8Array[] = (data?.arguments ?? []).map(
     (arg: any) => bytesOf(arg) ?? new Uint8Array(0)
   );
   const hasFunction = endpoint.length > 0;
   const checks: Check[] = [];
+
+  // What the network runs, which is what every check below reads: a stored
+  // name with "@" in it carries arguments of its own (FIN-CAL-01, 5 Dec 2026).
+  const wire = wireCall(endpoint, storedArgs);
+  const args = wire.args;
+  if (wire.carried > 0) checks.push(hiddenArgumentsCheck(wire));
+  const tooLong = beyondU64Checks(textOf(wire.endpoint), args);
+  checks.push(...tooLong);
+  const held = wire.carried > 0 || tooLong.length > 0;
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
     return { checks, perform: performPlan({ name, hasFunction }) };
   }
 
+  // What the call carries out of the safe: its function and each argument as
+  // "@" and hex, as the contract sends them. Charged by the byte since VM
+  // hardening v1 (3 Dec 2026).
+  const dataBytes =
+    endpoint.length +
+    storedArgs.reduce((sum, arg) => sum + 1 + 2 * arg.length, 0);
+  if (
+    name === 'SendTransferExecute' &&
+    to &&
+    shardOf(to) !== shardOf(safe) &&
+    dataBytes > TRANSFER_EXECUTE_DATA_LIMIT
+  ) {
+    checks.push({
+      tone: 'warn',
+      text: `Proposed as a transfer with a call (proposeTransferExecute) to a contract in another shard, with ${dataBytes.toLocaleString('en-US')} bytes of call data. Since 3 Dec 2026 the network charges the safe for each byte of it out of the 0.3M the safe keeps for itself, so carrying it out will most likely fail whatever gas it is given. Nothing leaves the safe and the action stays. A call proposed under Call a contract does not have this limit.`
+    });
+  }
+
   // A code replacement dressed as a call (audit UPG-01, 14 Oct 2026). Its code
   // cannot be checked against a release here, and a large one cannot even be
   // carried out: the stored action is too big ("storage decode error").
-  const called = new TextDecoder().decode(endpoint);
+  const called = textOf(wire.endpoint);
   checks.push(...builtInChecks(called, to, safe));
   checks.push(...nestedBuiltInChecks(called, args));
   if (to === safe) checks.push(...selfCallChecks(called, egld));
@@ -627,14 +806,19 @@ export const inspectCall = async (
   const vesting = vestingCall
     ? await inspectVesting(vestingCall, safe, undefined, {
         egld,
-        actionBytes: storedActionBytes(endpoint, args, egld)
+        actionBytes: storedActionBytes(endpoint, storedArgs, egld)
       })
     : null;
   const pinnedVesting = Boolean(vesting?.details);
 
   let callNeed: bigint | null = null;
   if (to && hasFunction) {
-    const trial = await trialAsSafe(safe, to, egld, callData(endpoint, args));
+    const trial = await trialAsSafe(
+      safe,
+      to,
+      egld,
+      callData(endpoint, storedArgs)
+    );
     if (pinnedVesting && trial.how === 'unmeasured') {
       checks.push({
         tone: 'ok',
@@ -693,7 +877,13 @@ export const inspectCall = async (
   const systemCall =
     to === ESDT_SYSTEM_SC ||
     (to === DELEGATION_MANAGER_SC && called === 'createNewDelegationContract');
-  const perform = performPlan({ name, callNeed, hasFunction, systemCall });
+  const perform = performPlan({
+    name,
+    callNeed,
+    hasFunction,
+    systemCall,
+    dataBytes
+  });
   if (systemCall && !perform.simulate && !perform.known) {
     const contract =
       to === ESDT_SYSTEM_SC
@@ -704,9 +894,10 @@ export const inspectCall = async (
       text: `A call to ${contract} needs about ${(Number(perform.need) / 1e6).toLocaleString('en-US')}M gas where it runs, so carrying this out is given that contract's default, ${perform.gasLimit.toLocaleString('en-US')}. With much less it runs out and the action is used up.`
     });
   }
+  const hold = held ? { hold: true } : {};
   return vesting?.details
-    ? { checks, perform, vesting: vesting.details }
-    : { checks, perform };
+    ? { checks, perform, vesting: vesting.details, ...hold }
+    : { checks, perform, ...hold };
 };
 
 /**
@@ -797,6 +988,8 @@ export const inspectAction = async (
     switch (name) {
       case 'SCUpgradeFromSource':
         return await inspectUpgrade(fields, safe);
+      case 'SCDeployFromSource':
+        return await inspectDeploy(fields, safe);
       case 'SendAsyncCall':
       case 'SendTransferExecute':
         return await inspectCall(name, fields[0], safe);

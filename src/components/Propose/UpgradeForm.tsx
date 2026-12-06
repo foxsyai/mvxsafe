@@ -30,6 +30,7 @@ import {
   labelRow,
   primaryButton,
   StuckNote,
+  usePromptGate,
   useStuck
 } from './shared';
 
@@ -80,7 +81,8 @@ export const UpgradeForm = ({
   disabled = false,
   disabledReason,
   onBusyChange,
-  onProposed
+  onProposed,
+  prompt
 }: FormProps) => {
   const [target, setTarget] = useState('');
   const [source, setSource] = useState('');
@@ -92,6 +94,8 @@ export const UpgradeForm = ({
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [showDeploy, setShowDeploy] = useState(false);
   const [busy, setBusy] = useState(false);
+  const ownGate = usePromptGate(onBusyChange);
+  const gate = prompt ?? ownGate;
   const [error, setError] = useState('');
   const stuck = useStuck(busy);
 
@@ -173,8 +177,9 @@ export const UpgradeForm = ({
   const submit = async () => {
     setError('');
     if (!canPropose || disabled || !flags) return;
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     let reachedWallet = false;
     let sent = false;
     try {
@@ -195,10 +200,12 @@ export const UpgradeForm = ({
       setFlags(null);
       setFlagsTouched(false);
     } catch (failure) {
-      setError(explainWalletFailure(failure, 'The proposal'));
+      if (!gate.newerOpen(mine)) {
+        setError(explainWalletFailure(failure, 'The proposal'));
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
     if (reachedWallet) onProposed(sent);
   };
 
@@ -279,7 +286,7 @@ export const UpgradeForm = ({
             safe={safe}
             signer={signer}
             disabled={disabled}
-            onBusyChange={onBusyChange}
+            prompt={gate}
             onUse={(address) => {
               setSource(address);
               setShowDeploy(false);
@@ -368,10 +375,14 @@ export const UpgradeForm = ({
       {plan && !plan.simulate && (
         <p className='mt-3 text-xs text-[#6B7280]'>
           Carrying it out will be given {millions(plan.gasLimit)} gas:{' '}
-          {millions(plan.parts.safe)} for the safe, {millions(plan.parts.call)}{' '}
-          for the upgrade, {millions(plan.parts.callback)} for the callback .
-          About {(Number(feeOf(plan.gasLimit, 16)) / 1e18).toFixed(4)} EGLD,
-          paid by whoever carries it out.
+          {millions(plan.parts.safe)} for the safe,{' '}
+          {plan.parts.data > 0n
+            ? `${millions(plan.parts.data)} for the network's charge on the code it sends out, `
+            : ''}
+          {millions(plan.parts.call)} for the upgrade,{' '}
+          {millions(plan.parts.callback)} for the callback. About{' '}
+          {(Number(feeOf(plan.gasLimit, 16)) / 1e18).toFixed(4)} EGLD, paid by
+          whoever carries it out.
         </p>
       )}
 
@@ -380,7 +391,7 @@ export const UpgradeForm = ({
         <Tip text='Puts the upgrade in front of the board. Your wallet will ask you to sign this proposal, which costs a small network fee and changes nothing by itself.'>
           <button
             type='button'
-            disabled={busy || disabled || !canPropose}
+            disabled={busy || disabled || gate.prompting || !canPropose}
             onClick={submit}
             className={primaryButton}
           >
@@ -405,7 +416,7 @@ export const UpgradeForm = ({
           <StuckNote
             onStartOver={() => {
               setBusy(false);
-              onBusyChange?.(false);
+              gate.giveUp();
             }}
           />
         )}

@@ -4,6 +4,7 @@ import {
   getAccount,
   getAccountProvider,
   getLoginInfo,
+  getStore,
   logoutAction,
   ToastManager
 } from 'lib/sdkDapp/sdkDapp.helpers';
@@ -50,21 +51,47 @@ export const signInProblem = async (): Promise<string> => {
   }
 };
 
+/** The check under way, and for which address: run once for both callers. */
+let underWay: { address: string; result: Promise<string> } | null = null;
+
 /**
  * Called when a wallet has signed in: an unproven session is ended at once and
  * the signer is told why. The unlock panel swallows what a handler throws, so
- * this logs out itself.
+ * this logs out itself. The panel's handler and the watch on the store below
+ * both call it for one sign-in, and the check runs once for them.
  */
 export const afterSignIn = async () => {
+  const { address } = getAccount();
+  // No session: nothing to prove, and nothing to end, unless a refusal is
+  // still on its way to the signer (the session ends before it is told).
+  if (!address) {
+    return underWay ? underWay.result : '';
+  }
+  if (underWay?.address === address) {
+    return underWay.result;
+  }
+  const result = refuseUnproven();
+  underWay = { address, result };
+  try {
+    return await result;
+  } finally {
+    if (underWay?.result === result) {
+      underWay = null;
+    }
+  }
+};
+
+const refuseUnproven = async () => {
   const problem = await signInProblem();
   if (!problem) {
     return '';
   }
   // The wallet is told, but the session ends whatever it answers: a logout that
-  // fails or never returns would leave the unproven address signed in.
+  // fails or never returns would leave the unproven address signed in. A
+  // provider not set yet throws rather than rejects.
   await Promise.race([
-    getAccountProvider()
-      .logout()
+    Promise.resolve()
+      .then(() => getAccountProvider().logout())
       .catch(() => undefined),
     new Promise((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS))
   ]);
@@ -80,4 +107,30 @@ export const afterSignIn = async () => {
     })
     .catch(() => undefined);
   return problem;
+};
+
+/**
+ * Every session this tab holds is checked, however it came (FIN-WEB-01, 5 Dec
+ * 2026). sdk-dapp's login routine writes the session to the store, and to this
+ * tab's storage, before it calls the panel's handler, and in between it waits
+ * on reads that may never answer. So the store is watched, and each new
+ * address is checked the moment it is there: the signed token is stored before
+ * it. A session restored from storage when the page loads is checked before
+ * anything is shown. Called once, after initApp.
+ */
+export const watchSignIn = async () => {
+  let seen = getAccount().address;
+  getStore().subscribe(() => {
+    const { address } = getAccount();
+    if (address === seen) {
+      return;
+    }
+    seen = address;
+    if (address) {
+      afterSignIn().catch(() => undefined);
+    }
+  });
+  if (seen) {
+    await afterSignIn();
+  }
 };

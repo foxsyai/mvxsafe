@@ -86,6 +86,10 @@ const goTo = async (text: string) => {
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));
   });
 };
+// The card asked for comes in above the list and moves its cards down, so
+// every card's buttons wait a moment-and-a-half (FIN-WEB-07, 5 Dec 2026).
+const afterTheHold = () =>
+  act(() => new Promise((resolve) => setTimeout(resolve, 1600)));
 const button = (name: string) =>
   screen.getByRole('button', { name }) as HTMLButtonElement;
 /** A button of the card asked for, not of the list below it. */
@@ -121,6 +125,7 @@ test('with the bulk view poisoned, an old action is read alone and shown as a no
   await screen.findByText('#3');
   expect(scene().calls.getActionData - before.getActionData).toBe(1);
   expect(scene().calls.getActionSigners - before.getActionSigners).toBe(1);
+  await afterTheHold();
   await waitFor(() => expect(asked('Sign').disabled).toBe(false));
   expect(asked('Discard').disabled).toBe(false);
 });
@@ -133,6 +138,7 @@ test('Sign waits for the checks of the card asked for', async () => {
   );
   await goTo('3');
   await screen.findByText('#3');
+  await afterTheHold();
   expect(asked('Sign').disabled).toBe(true);
   expect(asked('Discard').disabled).toBe(false);
   await act(async () => {
@@ -148,6 +154,7 @@ test('the poison, far below the page, can be reached and discarded', async () =>
   await goTo('#5');
   await screen.findByText(/Action #5 cannot be read/);
   expect(() => asked('Sign')).toThrow();
+  await afterTheHold();
   expect(asked('Discard').disabled).toBe(false);
 });
 

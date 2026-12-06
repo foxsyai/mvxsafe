@@ -20,6 +20,7 @@ import {
   primaryButton,
   quietButton,
   StuckNote,
+  usePromptGate,
   useStuck
 } from './shared';
 
@@ -34,7 +35,8 @@ export const CancelVestingForm = ({
   disabled = false,
   disabledReason,
   onBusyChange,
-  onProposed
+  onProposed,
+  prompt
 }: FormProps) => {
   const pin = pinnedMvxvest();
   const [keys, setKeys] = useState<HeldCancelKeyList | null>(null);
@@ -43,6 +45,8 @@ export const CancelVestingForm = ({
   const [readError, setReadError] = useState('');
   const [chosen, setChosen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const ownGate = usePromptGate(onBusyChange);
+  const gate = prompt ?? ownGate;
   const [error, setError] = useState('');
   const stuck = useStuck(busy);
 
@@ -111,8 +115,9 @@ export const CancelVestingForm = ({
     if (busy) return;
     setError('');
     if (!ready || disabled || !key || !facts) return;
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     let sent = false;
     try {
       await proposeCancelVesting(signer, safe, {
@@ -124,10 +129,12 @@ export const CancelVestingForm = ({
       sent = true;
       setChosen(null);
     } catch (failure) {
-      setError(explainWalletFailure(failure, 'The proposal'));
+      if (!gate.newerOpen(mine)) {
+        setError(explainWalletFailure(failure, 'The proposal'));
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
     onProposed(sent);
   };
 
@@ -147,7 +154,8 @@ export const CancelVestingForm = ({
       {keys && keys.length === 0 && (
         <p className={hint}>
           This safe holds no cancel key of mvxvest ({pin.cancelKey}). It gets
-          one for each cancelable vesting it creates.
+          one for each cancelable vesting it creates, and anyone can send it one
+          of theirs.
         </p>
       )}
       {keys && keys.length > 0 && (
@@ -182,6 +190,14 @@ export const CancelVestingForm = ({
                           {vesting.beneficiary}
                         </span>
                         : {amount(vesting.total, vesting.token)} in all.{' '}
+                        {vesting.creator !== safe && (
+                          <span className='text-[#FBBF24]'>
+                            Created by{' '}
+                            <span className='font-mono'>{vesting.creator}</span>
+                            , not this safe: make sure it is the one you
+                            mean.{' '}
+                          </span>
+                        )}
                         {vesting.cancelledAt > 0
                           ? 'Already cancelled.'
                           : outcome &&
@@ -234,7 +250,7 @@ export const CancelVestingForm = ({
         <Tip text='Puts the cancel in front of the board. Your wallet will ask you to sign this proposal, which costs a small network fee and moves nothing by itself.'>
           <button
             type='button'
-            disabled={busy || disabled || !ready}
+            disabled={busy || disabled || gate.prompting || !ready}
             onClick={submit}
             className={primaryButton}
           >
@@ -248,7 +264,7 @@ export const CancelVestingForm = ({
           <StuckNote
             onStartOver={() => {
               setBusy(false);
-              onBusyChange?.(false);
+              gate.giveUp();
             }}
           />
         )}

@@ -5,7 +5,7 @@ import {
   UserSecretKey,
   UserSigner
 } from '@multiversx/sdk-core';
-import { afterSignIn, signInProblem } from '../provenSignIn';
+import { afterSignIn, signInProblem, watchSignIn } from '../provenSignIn';
 
 // The sign-in check (audit of 6 Nov 2026, SIN-01), with the two forms a wallet
 // signs: `address + token`, and a Ledger's `address + token + "{}"` (sdk-dapp's
@@ -21,15 +21,26 @@ const session = {
 const logoutAction = jest.fn(() => {
   session.address = '';
   session.tokenLogin = null;
+  storeChanged();
 });
+const toast = jest.fn(async () => 'toast');
+// The store's subscribers: sdk-dapp calls them after every change.
+let listeners: (() => void)[] = [];
+const storeChanged = () => listeners.forEach((listener) => listener());
 
 jest.mock('lib/sdkDapp/sdkDapp.helpers', () => ({
   getAccount: () => ({ address: session.address }),
   getLoginInfo: () => ({ tokenLogin: session.tokenLogin }),
   getAccountProvider: () => ({ logout: () => session.logout() }),
   logoutAction: () => logoutAction(),
+  getStore: () => ({
+    subscribe: (listener: () => void) => {
+      listeners.push(listener);
+      return () => undefined;
+    }
+  }),
   ToastManager: {
-    getInstance: () => ({ createCustomToast: async () => 'toast' })
+    getInstance: () => ({ createCustomToast: () => toast() })
   }
 }));
 
@@ -54,6 +65,10 @@ const signIn = async (text: string) => {
 
 beforeEach(() => {
   logoutAction.mockClear();
+  toast.mockClear();
+  listeners = [];
+  session.address = '';
+  session.tokenLogin = null;
   session.logout = async () => {
     logoutAction();
     return true;
@@ -98,4 +113,60 @@ test('a session whose wallet never answers the logout still ends', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+// Every door (FIN-WEB-01, 5 Dec 2026): a session restored when the page loads,
+// and one sdk-dapp writes to the store while its login routine still waits.
+
+test('a restored session nobody proved is ended before anything is shown', async () => {
+  await signIn('something else');
+  await watchSignIn();
+  expect(session.address).toBe('');
+  expect(toast).toHaveBeenCalledTimes(1);
+});
+
+test('control: a restored session that is proven stays', async () => {
+  await signIn(`${ADDRESS}${TOKEN}`);
+  await watchSignIn();
+  expect(session.address).toBe(ADDRESS);
+  expect(logoutAction).not.toHaveBeenCalled();
+});
+
+test('an address that arrives in the store later is checked at once, without the panel', async () => {
+  await watchSignIn();
+  await signIn('something else');
+  storeChanged();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(session.address).toBe('');
+  expect(toast).toHaveBeenCalledTimes(1);
+});
+
+test("the panel's handler and the watch on the store check one sign-in once", async () => {
+  await watchSignIn();
+  // The wallet's logout answers late, so both calls meet while it runs.
+  let answer = () => undefined as unknown;
+  session.logout = () =>
+    new Promise((resolve) => {
+      answer = () => {
+        logoutAction();
+        resolve(true);
+      };
+    });
+  await signIn('something else');
+  storeChanged();
+  const fromPanel = afterSignIn();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  answer();
+  expect(await fromPanel).not.toBe('');
+  expect(logoutAction).toHaveBeenCalledTimes(1);
+  expect(toast).toHaveBeenCalledTimes(1);
+  // After it, the panel is not told a second, different reason.
+  expect(await afterSignIn()).toBe('');
+  expect(toast).toHaveBeenCalledTimes(1);
+});
+
+test('no session: nothing to prove, nothing ended, nobody told', async () => {
+  expect(await afterSignIn()).toBe('');
+  expect(logoutAction).not.toHaveBeenCalled();
+  expect(toast).not.toHaveBeenCalled();
 });

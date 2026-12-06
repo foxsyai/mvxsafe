@@ -129,18 +129,44 @@ export const setLabel = (address: string, label: string): string => {
   return shown;
 };
 
-export const mergeLabels = (incoming: unknown): number => {
+/** Two names a reader takes for one: capitals and spacing aside. */
+const nameKey = (name: string) =>
+  name.toLowerCase().replace(/\s+/g, ' ').trim();
+const LABEL_LENGTH = 40;
+
+/**
+ * Adds the names of an import file. A name is shown in place of its address,
+ * so a name already in use for another address, here or earlier in the file,
+ * is marked "(imported)", as a safe's name is (RED-05); without it two
+ * addresses read the same on the page (FIN-WEB-03, 5 Dec 2026). A name the
+ * visitor gave an address is never replaced.
+ */
+export const mergeLabels = (
+  incoming: unknown
+): { added: number; marked: number } => {
   const fresh = clean(incoming);
   const labels = read();
+  const taken = new Set(Object.values(labels).map(nameKey));
   let added = 0;
-  for (const [address, label] of Object.entries(fresh)) {
+  let marked = 0;
+  for (const [address, wanted] of Object.entries(fresh)) {
     if (Object.prototype.hasOwnProperty.call(labels, address)) continue;
+    let label = wanted;
+    for (let attempt = 1; taken.has(nameKey(label)); attempt++) {
+      const suffix = attempt === 1 ? ' (imported)' : ` (imported ${attempt})`;
+      label = `${Array.from(wanted)
+        .slice(0, LABEL_LENGTH - suffix.length)
+        .join('')
+        .trimEnd()}${suffix}`;
+    }
+    if (label !== wanted) marked++;
     labels[address] = label;
+    taken.add(nameKey(label));
     added++;
   }
   write(labels);
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
-  return added;
+  return { added, marked };
 };
 
 /**

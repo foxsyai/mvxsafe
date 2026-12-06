@@ -14,8 +14,10 @@ import {
   input,
   labelRow,
   primaryButton,
+  PromptGate,
   quietButton,
   StuckNote,
+  usePromptGate,
   useStuck
 } from './shared';
 
@@ -34,6 +36,8 @@ interface DeploySourceProps {
   onUse: (address: string) => void;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** The panel's one prompt at a time; on its own it keeps its own. */
+  prompt?: PromptGate;
 }
 
 // A deploy's data carries the whole code as hex, paid in full, then compiling
@@ -49,13 +53,16 @@ export const DeploySource = ({
   signer,
   onUse,
   disabled = false,
-  onBusyChange
+  onBusyChange,
+  prompt
 }: DeploySourceProps) => {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [fileName, setFileName] = useState('');
   const [fileProblem, setFileProblem] = useState('');
   const [expected, setExpected] = useState('');
   const [busy, setBusy] = useState(false);
+  const ownGate = usePromptGate(onBusyChange);
+  const gate = prompt ?? ownGate;
   const [error, setError] = useState('');
   const [deployed, setDeployed] = useState('');
   const [onChainHash, setOnChainHash] = useState<string | null>(null);
@@ -89,6 +96,7 @@ export const DeploySource = ({
     hashCheck?.tone === 'ok' &&
     !busy &&
     !disabled &&
+    !gate.prompting &&
     !deployed;
 
   const pick = async (file: File | undefined) => {
@@ -144,15 +152,19 @@ export const DeploySource = ({
   const deploy = async () => {
     if (!canDeploy || !bytes) return;
     setError('');
+    const mine = gate.open();
+    if (!mine) return;
     setBusy(true);
-    onBusyChange?.(true);
     try {
+      // Shown even after "start over": the source exists, and was paid for.
       setDeployed(await deploySource(signer, bytes));
     } catch (failure) {
-      setError(explainWalletFailure(failure, 'The deploy'));
+      if (!gate.newerOpen(mine)) {
+        setError(explainWalletFailure(failure, 'The deploy'));
+      }
     }
-    setBusy(false);
-    onBusyChange?.(false);
+    if (gate.isMine(mine)) setBusy(false);
+    gate.close(mine);
   };
 
   return (
@@ -240,7 +252,7 @@ export const DeploySource = ({
             <StuckNote
               onStartOver={() => {
                 setBusy(false);
-                onBusyChange?.(false);
+                gate.giveUp();
               }}
               where='here'
             />

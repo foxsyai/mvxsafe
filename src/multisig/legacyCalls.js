@@ -424,6 +424,9 @@ const cappedArguments = (args, extra = 0) => {
  */
 export const PROTOCOL_BUILTINS = new Set([
   'upgradeContract',
+  // Destroys the contract it is sent to, when its owner sends it: run by the
+  // network, not by the contract (audit FIN-SGN-06, checked on devnet 5 Dec 2026).
+  'deleteContract',
   'ChangeOwnerAddress',
   'ClaimDeveloperRewards',
   'SetUserName',
@@ -469,6 +472,9 @@ export const builtInRefusal = (name) => {
   if (!PROTOCOL_BUILTINS.has(name) || CALLABLE_BUILTINS.has(name)) return '';
   if (name === 'upgradeContract') {
     return 'upgradeContract replaces the contract\'s code with code carried in the proposal itself. Use "Upgrade a contract": it copies the code from a source the board can check against the release.';
+  }
+  if (name === 'deleteContract') {
+    return 'deleteContract destroys the contract it is sent to for good, and mvxsafe does not propose it.';
   }
   return `${name} is a built-in function of the network, not a function of the contract, and mvxsafe does not propose it. Tokens leave the safe through "Send tokens", upgrades go through "Upgrade a contract".`;
 };

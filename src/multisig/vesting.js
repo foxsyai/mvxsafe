@@ -24,7 +24,7 @@ import {
   VariadicValue
 } from '@multiversx/sdk-core';
 import mvxvestAbiJson from '../abi/mvxvest.abi.json' with { type: 'json' };
-import { MAX_GAS, performBudget } from './gas.js';
+import { asyncDataGas, CALLBACK_GAS, MAX_GAS, performBudget } from './gas.js';
 import {
   legacyAbi,
   MAX_ARGUMENT_BYTES,
@@ -84,12 +84,17 @@ const CREATE_FUNCTIONS = new Set(['createBatch', 'create']);
 const BPS = 10000n;
 
 const utf8 = (text) => new TextEncoder().encode(text);
-const textOf = (bytes) => new TextDecoder().decode(bytes ?? new Uint8Array(0));
+// ignoreBOM keeps a leading U+FEFF, as multisig/text.ts does (FIN-SGN-05).
+const UTF8 = new TextDecoder('utf-8', { ignoreBOM: true });
+const textOf = (bytes) => UTF8.decode(bytes ?? new Uint8Array(0));
 const bigOf = (bytes) => {
   let value = 0n;
   for (const byte of bytes ?? []) value = value * 256n + BigInt(byte);
   return value;
 };
+// A nonce or a count as the network's built-ins read it, the low 64 bits, as
+// multisig/u64.ts does (FIN-SGN-02, FIN-CAL-03).
+const u64Of = (bytes) => bigOf(bytes) & ((1n << 64n) - 1n);
 const toBig = (value) =>
   BigInt(value?.toFixed ? value.toFixed() : String(value));
 const toNum = (value) => Number(toBig(value));
@@ -739,12 +744,23 @@ export const vestingProblem = ({
       cancelable,
       feesPaid: payment.tokenFee > 0n || payment.egldFee > 0n,
       actionBytes: actionBytesOf(to, 0n, parts)
-    })
+    }),
+    CALLBACK_GAS,
+    asyncDataGas(asyncDataBytesOf(parts))
   );
   if (budget > MAX_GAS)
     return `Carrying this batch out would need ${budget.toLocaleString('en-US')} gas, more than one transaction may use. Split it into smaller batches.`;
   return '';
 };
+
+/**
+ * The data the safe's call carries out, as the contract sends it: the function,
+ * then each argument as "@" and its hex. Charged by the byte since VM
+ * hardening v1 (3 Dec 2026, gas.js).
+ */
+export const asyncDataBytesOf = (parts) =>
+  parts[0].length +
+  parts.slice(1).reduce((sum, part) => sum + 1 + 2 * part.length, 0);
 
 /**
  * The bytes the safe stores for a call action: its receiver, its EGLD, then
@@ -887,7 +903,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
   }
   if (name === 'MultiESDTNFTTransfer' && to === safe && args.length >= 2) {
     const contract = addressAt(args[0]);
-    const count = Number(bigOf(args[1]));
+    const count = Number(u64Of(args[1]));
     if (
       !contract ||
       !Number.isInteger(count) ||
@@ -900,7 +916,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
       const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
       payments.push({
         token: textOf(token),
-        nonce: bigOf(nonce),
+        nonce: u64Of(nonce),
         amount: bigOf(amount)
       });
     }
@@ -932,7 +948,7 @@ export const readVestingCall = ({ to, egld = 0n, endpoint, args, safe }) => {
       keys: [
         {
           token: textOf(args[0]),
-          nonce: bigOf(args[1]),
+          nonce: u64Of(args[1]),
           amount: bigOf(args[2])
         }
       ],

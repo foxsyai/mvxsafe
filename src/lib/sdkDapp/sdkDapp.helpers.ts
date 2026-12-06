@@ -17,10 +17,16 @@ export { getNetworkConfig } from '@multiversx/sdk-dapp/out/methods/network/getNe
 export { ToastManager } from '@multiversx/sdk-dapp/out/managers/ToastManager';
 export { getLoginInfo } from '@multiversx/sdk-dapp/out/methods/loginInfo/getLoginInfo';
 export { addTransactionToast } from '@multiversx/sdk-dapp/out/store/actions/toasts/toastsActions';
-export { getCallbacks } from '@multiversx/sdk-dapp/out/managers/TransactionManager/helpers/sessionCallbacks';
+export {
+  getCallbacks,
+  registerCallbacks
+} from '@multiversx/sdk-dapp/out/managers/TransactionManager/helpers/sessionCallbacks';
+export { getToastDuration } from '@multiversx/sdk-dapp/out/managers/TransactionManager/helpers/getToastDuration';
 export { getStore } from '@multiversx/sdk-dapp/out/store/store';
 export {
+  createTransactionsSession,
   updateSessionStatus,
   updateTransactionStatus
 } from '@multiversx/sdk-dapp/out/store/actions/transactions/transactionsActions';
 export { logoutAction } from '@multiversx/sdk-dapp/out/store/actions/sharedActions/sharedActions';
+export { setAccountNonce } from '@multiversx/sdk-dapp/out/store/actions/account/accountActions';

@@ -50,6 +50,16 @@ const cachedBalances = (card: any): SafeCard | null => {
     quorum: quorum(card.quorum),
     boardSize: quorum(card.boardSize),
     worthUsd: finite(card.worthUsd) ? card.worthUsd : 0,
+    // What runs at the address, and who owns it, belong to the numbers read
+    // with them: without them a contract running other code, or one a wallet
+    // can replace alone, showed as a safe in good standing until the next
+    // read landed (FIN-WEB-02, 5 Dec 2026).
+    ...(['known', 'other', 'unverified'].includes(card.identity)
+      ? { identity: card.identity }
+      : {}),
+    ...(typeof card.ownerAddress === 'string'
+      ? { ownerAddress: card.ownerAddress }
+      : {}),
     tokens: card.tokens
       .filter(
         (token: any) =>
@@ -304,12 +314,19 @@ export const Safes = () => {
     setError('');
     setNotice('');
     try {
-      const { added, skipped, renamed } = importSafes(await file.text());
+      const { added, skipped, renamed, named, namesMarked } = importSafes(
+        await file.text()
+      );
       setSafes(getAllSafes());
+      // The names of addresses are said too: they are shown in place of the
+      // addresses, and one that clashed is marked (FIN-WEB-03).
+      const names = named
+        ? ` Named ${named} address${named === 1 ? '' : 'es'}.${namesMarked ? ` ${namesMarked} of those names ${namesMarked === 1 ? 'was' : 'were'} already in use for another address, and ${namesMarked === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`
+        : '';
       setNotice(
-        added === 0 && skipped === 0
+        added === 0 && skipped === 0 && !named
           ? 'That file held nothing to add.'
-          : `Added ${added}${skipped ? `, skipped ${skipped} already here or invalid` : ''}.${renamed ? ` ${renamed} had a name already in use, and ${renamed === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`
+          : `${added === 0 && skipped === 0 ? 'No safes to add.' : `Added ${added}${skipped ? `, skipped ${skipped} already here or invalid` : ''}.${renamed ? ` ${renamed} had a name already in use, and ${renamed === 1 ? 'is' : 'are'} marked "(imported)".` : ''}`}${names}`
       );
     } catch (failure: any) {
       setError(failure?.message ?? 'That file could not be read.');
@@ -527,6 +544,15 @@ export const Safes = () => {
                   {IDENTITY_LINE.unverified}
                 </p>
               )}
+              {card?.quorum !== null &&
+                card?.ownerAddress &&
+                card.ownerAddress !== safe.address && (
+                  <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171] [overflow-wrap:anywhere]'>
+                    This safe is not in its own hands. Its owner can replace the
+                    contract&apos;s code alone, without the board:{' '}
+                    <span className='font-mono'>{card.ownerAddress}</span>
+                  </p>
+                )}
 
               {unread.has(safe.address) && (
                 <p className='mt-3 text-xs text-[#FBBF24]'>

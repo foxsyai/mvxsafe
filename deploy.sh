@@ -48,6 +48,11 @@ stray="$(printf '%s\n' "$ignored" | grep -vE '^(node_modules(/|$)|build/|src/con
 # assume-unchanged, which then ships changed (OPX-07).
 flagged="$(git ls-files -v | grep -E '^[a-zS] ' || true)"
 [ -z "$flagged" ] || { echo "REFUSING: files hidden from git status (skip-worktree / assume-unchanged):"; echo "$flagged" | sed 's/^/  /'; exit 1; }
+# A tracked symbolic link is clean for git, and the build copies what it
+# points to on THIS machine (ops audit FIN-OPS-02, 5 Dec 2026). Refuse them all:
+# the tree has none, and the site needs none.
+links="$(git ls-files -s | grep '^120000' | cut -f2- || true)"
+[ -z "$links" ] || { echo "REFUSING: symbolic links in the tree (the build would copy what they point to on this machine):"; echo "$links" | sed 's/^/  /'; exit 1; }
 
 # Exactly the locked dependencies, and nothing ships that fails lint or its
 # tests, run against the network's own config.

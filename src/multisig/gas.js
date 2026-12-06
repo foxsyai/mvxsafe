@@ -54,9 +54,8 @@ export const MAX_GAS = 600000000n;
  * What an upgrade from source needs where it runs: compiling the new code, at
  * 300 gas a byte, and its upgrade function. Measured on devnet, 13 Oct 2026:
  * mvxvest's 26,540 bytes used 8,264,045 in its own shard, twice, both with
- * 112.5M and with 16.7M forwarded. The code travels to that shard as an
- * argument but its size is NOT charged as data: the 88M first assumed for it
- * (3,000 a byte) worked and was five times what is needed. See
+ * 112.5M and with 16.7M forwarded. The code's size is charged in the safe's
+ * shard now, as the call's data: ASYNC_DATA_GAS_PER_BYTE below. See
  * docs/devnet-rehearsal.md.
  */
 export const UPGRADE_GAS_PER_BYTE = 300n;
@@ -89,6 +88,39 @@ export const UNKNOWN_CALL_NEED = 10000000n;
  */
 export const SYSTEM_CALL_NEED = 50500000n;
 
+/**
+ * What the network charges the safe, in its own shard, for the data of a call
+ * it sends out: 1,000 gas (PersistPerByte) for every byte past the first 256.
+ * New with VM hardening v1, mainnet epoch 2313 (3 Dec 2026), devnet epoch 7040
+ * (mx-chain-vm-go v1.5.54, RegisterLegacyAsyncCall). An upgrade from source
+ * sends upgradeContract@<code>@<metadata>, so about 2,000 gas for every byte of
+ * code: mvxvest's 29,464 bytes cost 58.7M more, and the 26.3M this file gave
+ * before ran out in the safe (mvxvest's sixth audit, 5 Dec 2026).
+ */
+export const ASYNC_DATA_GAS_PER_BYTE = 1000n;
+export const ASYNC_DATA_FREE_BYTES = 256n;
+
+/** That charge, for a call whose data is `dataBytes` long. */
+export const asyncDataGas = (dataBytes) => {
+  const bytes = BigInt(dataBytes ?? 0);
+  return bytes > ASYNC_DATA_FREE_BYTES
+    ? ASYNC_DATA_GAS_PER_BYTE * (bytes - ASYNC_DATA_FREE_BYTES)
+    : 0n;
+};
+
+/**
+ * The data of an upgrade from source as the network builds it in the safe's
+ * shard: upgradeContract, then the code, the metadata and each argument, each
+ * as "@" and its hex (mx-chain-vm-go, upgradeContract).
+ */
+export const upgradeDataBytes = (codeBytes, metadataBytes = 2, argBytes = []) =>
+  'upgradeContract'.length +
+  1 +
+  2 * Number(codeBytes) +
+  1 +
+  2 * Number(metadataBytes) +
+  argBytes.reduce((sum, bytes) => sum + 1 + 2 * Number(bytes), 0);
+
 const ceilDiv = (a, b) => (a + b - 1n) / b;
 const roundUp = (gas, step = 100000n) => ceilDiv(gas, step) * step;
 
@@ -100,12 +132,13 @@ export const upgradeNeed = (codeBytes) =>
   UPGRADE_GAS_PER_BYTE * BigInt(codeBytes) + UPGRADE_FIXED_GAS;
 
 /**
- * The limit of a perform whose call leaves the safe: its own 7.5M, the call's
- * need plus a fifth, and the callback's 5M, rounded up to 0.1M. A transfer
- * (SendTransferExecute) is not an async call and has no callback.
+ * The limit of a perform whose call leaves the safe: its own 7.5M, the charge
+ * for the call's data, the call's need plus a fifth, and the callback's 7M,
+ * rounded up to 0.1M. A transfer (SendTransferExecute) is not an async call and
+ * has no callback.
  */
-export const performBudget = (need, callback = CALLBACK_GAS) =>
-  roundUp(SAFE_OWN_GAS + withMargin(need) + callback);
+export const performBudget = (need, callback = CALLBACK_GAS, dataGas = 0n) =>
+  roundUp(SAFE_OWN_GAS + dataGas + withMargin(need) + callback);
 
 /**
  * How a perform of this action gets its gas. The network cannot simulate a
@@ -130,20 +163,27 @@ export const performPlan = ({
   codeBytes,
   callNeed,
   hasFunction = true,
-  systemCall = false
+  systemCall = false,
+  dataBytes = 0,
+  metadataBytes = 2,
+  argBytes = []
 }) => {
   let need;
   let known = true;
   let callback = CALLBACK_GAS;
-  if (name === 'SCUpgradeFromSource') {
-    if (!codeBytes) {
-      need = upgradeNeed(26540);
-      known = false;
-    } else {
-      need = upgradeNeed(codeBytes);
-    }
+  let dataGas = 0n;
+  const upgrade = name === 'SCUpgradeFromSource';
+  if (upgrade) {
+    // Unread code: the largest mvxvest yet, not the smallest.
+    const bytes = codeBytes || 29464;
+    known = Boolean(codeBytes);
+    need = upgradeNeed(bytes);
+    dataGas = asyncDataGas(upgradeDataBytes(bytes, metadataBytes, argBytes));
   } else if (name === 'SendAsyncCall' || name === 'SendTransferExecute') {
     if (name === 'SendTransferExecute') callback = 0n;
+    // A transfer-execute is no async call: its data is charged after the gas
+    // it forwards, from the safe's own 0.3M (see transferExecuteDataLimit).
+    else dataGas = asyncDataGas(dataBytes);
     if (callNeed !== undefined && callNeed !== null) {
       need = BigInt(callNeed);
     } else if (name === 'SendTransferExecute' && !hasFunction) {
@@ -159,17 +199,37 @@ export const performPlan = ({
   // measured there. mvxvest's, on 14 Oct 2026, used exactly what devnet had
   // measured (8,501,645 for its 27,332 bytes, a callback of 3,392,472), so
   // mainnet gets the same budget as devnet now.
+  // Under the floor of an upgrade or a system call, the safe's part passes,
+  // the action is used up, and too little reaches the call: refused.
   return {
     simulate: false,
     known,
     need,
-    gasLimit: performBudget(need, callback),
-    parts: { safe: SAFE_OWN_GAS, call: withMargin(need), callback },
-    ...(systemCall
-      ? { systemCall: true, floor: SAFE_OWN_GAS + need + callback }
+    gasLimit: performBudget(need, callback, dataGas),
+    parts: {
+      safe: SAFE_OWN_GAS,
+      data: dataGas,
+      call: withMargin(need),
+      callback
+    },
+    ...(systemCall ? { systemCall: true } : {}),
+    ...(upgrade ? { upgrade: true } : {}),
+    ...(systemCall || upgrade
+      ? { floor: SAFE_OWN_GAS + dataGas + need + callback }
       : {})
   };
 };
+
+/**
+ * The longest call data a transfer-execute to another shard can carry. The
+ * multisig forwards all its gas but 300,000 (PERFORM_ACTION_FINISH_GAS), and
+ * since VM hardening v1 the network then charges 1,000 gas for every byte of
+ * the call's data from what is left (mx-chain-vm-go v1.5.54,
+ * TransferValueExecute). The safe's event and its own finish come out of the
+ * same 0.3M, so a longer call fails whole whatever gas it is given: the action
+ * stays, the fee is spent. A conservative figure, half the reserve.
+ */
+export const TRANSFER_EXECUTE_DATA_LIMIT = 150;
 
 /** A failed trial, saying which kind: the network said no, or never answered. */
 export class GasError extends Error {

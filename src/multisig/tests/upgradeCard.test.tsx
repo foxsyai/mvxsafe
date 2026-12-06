@@ -163,10 +163,12 @@ describe('a pending upgrade', () => {
   test('once signed, the performer sees the budget and Carry it out sends exactly it', async () => {
     await show(upgrade(SOURCE), [ALICE, BOB]);
     const gas = screen.getByLabelText('Gas for action 5') as HTMLInputElement;
-    expect(gas.value).toBe('25300000');
+    // Since VM hardening v1 (3 Dec 2026) the safe's shard charges for the
+    // code it sends out: 52.8M for these 26,540 bytes.
+    expect(gas.value).toBe('78100000');
     expect(
       screen.getByText(
-        /7\.5M for the safe, 10\.8M for the upgrade, 7M for the callback: 25\.3M/
+        /7\.5M for the safe, 52\.8M for the network's charge on the data it sends out, 10\.8M for the upgrade, 7M for the callback: 78\.1M/
       )
     ).toBeTruthy();
     await act(async () => {
@@ -176,8 +178,22 @@ describe('a pending upgrade', () => {
       expect.anything(),
       SAFE,
       5,
-      25300000n
+      78100000n
     );
+  });
+
+  test("a figure under the upgrade's need is refused: the action would be used up for nothing", async () => {
+    await show(upgrade(SOURCE), [ALICE, BOB]);
+    const gas = screen.getByLabelText('Gas for action 5');
+    // October's budget, and one in the range where the safe's part passes and
+    // too little reaches the upgrade.
+    for (const typed of ['25,300,000', '72,000,000']) {
+      fireEvent.change(gas, { target: { value: typed } });
+      expect(
+        (screen.getByText('Carry it out') as HTMLButtonElement).disabled
+      ).toBe(true);
+      expect(screen.getByText(/cannot cover the upgrade/)).toBeTruthy();
+    }
   });
 
   test('the performer can change the figure, and a figure that is not one stops the button', async () => {
@@ -187,7 +203,7 @@ describe('a pending upgrade', () => {
     expect(
       (screen.getByText('Carry it out') as HTMLButtonElement).disabled
     ).toBe(true);
-    fireEvent.change(gas, { target: { value: '30,000,000' } });
+    fireEvent.change(gas, { target: { value: '90,000,000' } });
     await act(async () => {
       fireEvent.click(screen.getByText('Carry it out'));
     });
@@ -195,7 +211,7 @@ describe('a pending upgrade', () => {
       expect.anything(),
       SAFE,
       5,
-      30000000n
+      90000000n
     );
   });
 });
@@ -307,7 +323,7 @@ describe('on mainnet', () => {
     await show(upgrade(SOURCE), [ALICE, BOB]);
     expect(
       (screen.getByLabelText('Gas for action 5') as HTMLInputElement).value
-    ).toBe('25300000');
+    ).toBe('78100000');
     expect(screen.queryByText(/raised to/)).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByText('Carry it out'));
@@ -316,7 +332,7 @@ describe('on mainnet', () => {
       expect.anything(),
       SAFE,
       5,
-      25300000n
+      78100000n
     );
   });
 });
