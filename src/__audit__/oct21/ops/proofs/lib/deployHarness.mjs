@@ -95,10 +95,11 @@ export function makeRepo({ deployScript, aheadOfOrigin = 0 } = {}) {
  *
  * `env`: extra variables for the script. `skipAudit`: `pnpm audit` is a no-op,
  * for a proof whose outcome should not hang on the registry's advisories.
+ * `shims`: commands to replace after the defaults, by name and shell body.
  */
 export function runDeploy(
   work,
-  { network = 'mainnet', env = {}, skipAudit = false } = {}
+  { network = 'mainnet', env = {}, skipAudit = false, shims = {} } = {}
 ) {
   const shim = join(work, '..', 'shim');
   const log = join(work, '..', 'calls.log');
@@ -136,10 +137,14 @@ export function runDeploy(
   if (process.env.FAST === '1') {
     shimOf('npx', 'echo "(shim) npx $1 skipped (FAST=1)"; exit 0');
   }
+  for (const [name, body] of Object.entries(shims)) shimOf(name, body);
   const run = spawnSync('bash', ['deploy.sh', network], {
     cwd: work,
     env: {
       ...process.env,
+      // A DEPLOY_KEY in the shell that runs a proof would stop every run at
+      // deploy.sh's refusal of it, and a proof would pass for that reason.
+      DEPLOY_KEY: '',
       DEPLOY_KEY_MAINNET: key,
       DEPLOY_KEY_DEVNET: key,
       ...env,

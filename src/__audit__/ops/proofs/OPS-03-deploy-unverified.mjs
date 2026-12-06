@@ -9,116 +9,79 @@
 // https://mvxsafe.io; the only check afterwards is that the site answers 200,
 // which a devnet build does.
 //
-// This runs the real deploy.sh with shims on PATH, so nothing leaves the
-// machine: `pnpm` drops a devnet bundle into ./build (what the race, or a
-// forgotten `pnpm build-devnet`, leaves there), `rsync` and `ssh` only record
-// that they were called, `curl` answers 200. Exit 1 when deploy.sh calls rsync
-// for the mainnet host with a bundle that is not a mainnet build (bug), 0 when
-// it refuses (fixed).
+// This runs the real deploy.sh in a throwaway clone (lib/deployHarness.mjs:
+// a local bare copy stands in for GitHub, so the git gates pass as on a clean
+// laptop), with shims on PATH, so nothing leaves the machine: `pnpm` drops a
+// devnet bundle into ./build (what the race, or a forgotten
+// `pnpm build-devnet`, leaves there), `npx` skips lint and tests, `rsync` and
+// `ssh` only record that they were called, `curl` answers 200. Exit 1 when
+// deploy.sh calls rsync for the mainnet host with a bundle that is not a
+// mainnet build (bug), 0 when it refuses (fixed).
+//
+// Until 6 Dec 2026 this ran deploy.sh in a folder that was no git repository,
+// so deploy.sh stopped at its first git command and the proof could not fail.
 //
 //   node src/__audit__/ops/proofs/OPS-03-deploy-unverified.mjs
 //   DEPLOY_SH=/path/to/fixed/deploy.sh node src/__audit__/ops/proofs/OPS-03-deploy-unverified.mjs   # expected: exit 0
-import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  indent,
+  makeRepo,
+  runDeploy
+} from '../../oct21/ops/proofs/lib/deployHarness.mjs';
 
-// The repository root, four levels above this file.
-const APP = fileURLToPath(new URL('../../../../', import.meta.url)).replace(
-  /\/$/,
-  ''
-);
-const tmp = mkdtempSync(join(tmpdir(), 'mvxsafe-ops03-'));
-const log = join(tmp, 'calls.log');
-
-// DEPLOY_SH=<path> runs another copy of the script, e.g. one with the fix, to
-// show the pass-after-fix behaviour.
-copyFileSync(
-  process.env.DEPLOY_SH || join(APP, 'deploy.sh'),
-  join(tmp, 'deploy.sh')
-);
-chmodSync(join(tmp, 'deploy.sh'), 0o755);
-
-// The bundle a devnet build leaves behind, with the same markers the real one
-// carries (see src/config/config.devnet.ts and src/multisig/network.ts).
-mkdirSync(join(tmp, 'devnet-build/assets'), { recursive: true });
-writeFileSync(
-  join(tmp, 'devnet-build/index.html'),
-  '<!doctype html><script type="module" crossorigin src="/assets/index-DEVNET00.js"></script>'
-);
-writeFileSync(
-  join(tmp, 'devnet-build/assets/index-DEVNET00.js'),
-  'const API_URL=`https://devnet-template-api.multiversx.com`,environment=t$27.devnet,' +
-    'API_BY_NETWORK={mainnet:`https://api.multiversx.com`,devnet:`https://devnet-api.multiversx.com`};\n'
-);
-
-const shim = join(tmp, 'shim');
-mkdirSync(shim);
-const shimOf = (name, body) => {
+const repo = makeRepo({ deployScript: process.env.DEPLOY_SH });
+let r;
+try {
+  // The bundle a devnet build leaves behind, with the same markers the real
+  // one carries (see src/config/config.devnet.ts and src/multisig/network.ts),
+  // outside the clone so that git sees nothing new in it.
+  const devnet = join(repo.work, '..', 'devnet-build');
+  mkdirSync(join(devnet, 'assets'), { recursive: true });
   writeFileSync(
-    join(shim, name),
-    `#!/bin/sh\necho "${name} $*" >> "${log}"\n${body}\n`
+    join(devnet, 'index.html'),
+    '<!doctype html><script type="module" crossorigin src="/assets/index-DEVNET00.js"></script>'
   );
-  chmodSync(join(shim, name), 0o755);
-};
-shimOf('pnpm', `rm -rf build && cp -r "${join(tmp, 'devnet-build')}" build`);
-shimOf('rsync', 'exit 0');
-shimOf('ssh', 'exit 0');
-shimOf('curl', 'printf 200');
-// deploy.sh wants mainnet's own key since 6 Dec 2026: a stand-in, as rsync and
-// ssh are shims.
-const key = join(shim, 'deploy-key');
-writeFileSync(key, 'stand-in\n');
-
-const run = spawnSync('bash', ['deploy.sh'], {
-  cwd: tmp,
-  env: {
-    ...process.env,
-    DEPLOY_KEY_MAINNET: key,
-    PATH: `${shim}:${process.env.PATH}`
-  },
-  encoding: 'utf8'
-});
-const calls = existsSync(log) ? readFileSync(log, 'utf8') : '';
-rmSync(tmp, { recursive: true, force: true });
-
-console.log(`deploy.sh (mainnet) exit ${run.status}`);
-console.log(
-  '--- deploy.sh output:\n' +
-    (run.stdout + run.stderr)
-      .trim()
-      .split('\n')
-      .map((l) => '  ' + l)
-      .join('\n')
-);
-console.log(
-  '--- commands it ran:\n' +
-    calls
-      .trim()
-      .split('\n')
-      .map((l) => '  ' + l)
-      .join('\n')
-);
-
-// A mainnet run: web@…:/var/www/mvxsafe.io until 6 Dec 2026; since, the
-// upload-only mvxsafe@…: with mainnet's key, the only key this run has.
-const shipped =
-  /^rsync .*build\/ .*(web@.*\/var\/www\/mvxsafe\.io\/?|mvxsafe@\S+:)$/m.test(
-    calls
+  writeFileSync(
+    join(devnet, 'assets/index-DEVNET00.js'),
+    'const API_URL=`https://devnet-template-api.multiversx.com`,environment=t$27.devnet,' +
+      'API_BY_NETWORK={mainnet:`https://api.multiversx.com`,devnet:`https://devnet-api.multiversx.com`};\n'
   );
-if (shipped) {
+  r = runDeploy(repo.work, {
+    network: 'mainnet',
+    shims: {
+      // Its version.txt says mainnet, as the config copied last would have it:
+      // only the network compiled into the code tells.
+      pnpm: `case "$*" in *build-*) rm -rf build && cp -r "${devnet}" build && echo "$(git rev-parse HEAD) mainnet" > build/version.txt;; esac\nexit 0`,
+      npx: 'exit 0'
+    }
+  });
+} finally {
+  repo.cleanup();
+}
+
+console.log(`deploy.sh (mainnet) exit ${r.status}`);
+console.log('--- deploy.sh said:\n' + indent(r.said));
+console.log('--- commands it ran:\n' + indent(r.calls));
+
+if (r.shipped) {
   console.log(
-    '\nBUG (OPS-03): deploy.sh shipped a devnet bundle to /var/www/mvxsafe.io without checking its network'
+    '\nBUG (OPS-03): deploy.sh shipped a devnet bundle to mvxsafe.io without checking its network'
+  );
+  process.exit(1);
+}
+if (!r.said.some((l) => l.startsWith('Building'))) {
+  console.log(
+    '\nNOT REACHED: deploy.sh stopped before the build, so this says nothing about the check after it'
+  );
+  process.exit(1);
+}
+if (
+  !r.said.some((l) => /REFUSING: the code in build\/ was compiled for/.test(l))
+) {
+  console.log(
+    '\nREFUSED FOR ANOTHER REASON: deploy.sh did not ship it, but not because of the network compiled in'
   );
   process.exit(1);
 }
