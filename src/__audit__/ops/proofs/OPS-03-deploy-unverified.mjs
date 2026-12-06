@@ -75,10 +75,18 @@ shimOf('pnpm', `rm -rf build && cp -r "${join(tmp, 'devnet-build')}" build`);
 shimOf('rsync', 'exit 0');
 shimOf('ssh', 'exit 0');
 shimOf('curl', 'printf 200');
+// deploy.sh wants mainnet's own key since 6 Dec 2026: a stand-in, as rsync and
+// ssh are shims.
+const key = join(shim, 'deploy-key');
+writeFileSync(key, 'stand-in\n');
 
 const run = spawnSync('bash', ['deploy.sh'], {
   cwd: tmp,
-  env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+  env: {
+    ...process.env,
+    DEPLOY_KEY_MAINNET: key,
+    PATH: `${shim}:${process.env.PATH}`
+  },
   encoding: 'utf8'
 });
 const calls = existsSync(log) ? readFileSync(log, 'utf8') : '';
@@ -102,9 +110,12 @@ console.log(
       .join('\n')
 );
 
-const shipped = /^rsync .*build\/ .*web@.*\/var\/www\/mvxsafe\.io\/?$/m.test(
-  calls
-);
+// A mainnet run: web@…:/var/www/mvxsafe.io until 6 Dec 2026; since, the
+// upload-only mvxsafe@…: with mainnet's key, the only key this run has.
+const shipped =
+  /^rsync .*build\/ .*(web@.*\/var\/www\/mvxsafe\.io\/?|mvxsafe@\S+:)$/m.test(
+    calls
+  );
 if (shipped) {
   console.log(
     '\nBUG (OPS-03): deploy.sh shipped a devnet bundle to /var/www/mvxsafe.io without checking its network'

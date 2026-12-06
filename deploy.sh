@@ -103,9 +103,16 @@ case "$NETWORK" in
 esac
 
 # The key for this site only: the server binds it to the site's folder, so the
-# destination below is that folder's root, whatever path is given.
-KEY="${DEPLOY_KEY:-$HOME/.ssh/mvxsafe_deploy_$NETWORK}"
-[ -r "$KEY" ] || { echo "REFUSING: no deploy key at $KEY (DEPLOY_KEY=<file> names another)."; exit 1; }
+# destination below is that folder's root, whatever path is given. The key, not
+# $NETWORK, picks the site; so an override is per site, never one variable for
+# both, which left set for one site would upload to it from the other (review of
+# PR #33).
+case "$NETWORK" in
+  mainnet) KEY="${DEPLOY_KEY_MAINNET:-$HOME/.ssh/mvxsafe_deploy_mainnet}"; KEY_VAR=DEPLOY_KEY_MAINNET ;;
+  devnet)  KEY="${DEPLOY_KEY_DEVNET:-$HOME/.ssh/mvxsafe_deploy_devnet}"; KEY_VAR=DEPLOY_KEY_DEVNET ;;
+esac
+[ -z "${DEPLOY_KEY:-}" ] || { echo "REFUSING: DEPLOY_KEY is set; name the key per site with DEPLOY_KEY_MAINNET or DEPLOY_KEY_DEVNET."; exit 1; }
+[ -r "$KEY" ] || { echo "REFUSING: no deploy key at $KEY ($KEY_VAR=<file> names another)."; exit 1; }
 export RSYNC_RSH="ssh -o IdentitiesOnly=yes -o BatchMode=yes -i $KEY"
 
 echo "Shipping to $URL as $REMOTE ..."

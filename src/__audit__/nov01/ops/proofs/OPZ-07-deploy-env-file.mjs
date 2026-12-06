@@ -56,6 +56,10 @@ function runDeploy(work) {
   );
   shimOf('rsync', 'exit 0');
   shimOf('ssh', 'exit 0');
+  // deploy.sh wants the site's own key since 6 Dec 2026: a stand-in, as rsync
+  // and ssh are shims.
+  const key = join(shim, 'deploy-key');
+  writeFileSync(key, 'stand-in\n');
   shimOf(
     'curl',
     `case "$*" in *http_code*) printf 200;; *version.txt) cat "${join(work, 'build', 'version.txt')}";; esac\nexit 0`
@@ -64,7 +68,11 @@ function runDeploy(work) {
     shimOf('npx', 'echo "(shim) npx $1 skipped (FAST=1)"; exit 0');
   const run = spawnSync('bash', ['deploy.sh', 'mainnet'], {
     cwd: work,
-    env: { ...process.env, PATH: `${shim}:${process.env.PATH}` },
+    env: {
+      ...process.env,
+      DEPLOY_KEY_MAINNET: key,
+      PATH: `${shim}:${process.env.PATH}`
+    },
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   });
@@ -77,7 +85,8 @@ function runDeploy(work) {
       .filter((l) =>
         /^(REFUSING|Building|build\/|Shipping|Live:|The |\(shim\))/.test(l)
       ),
-    shipped: /^rsync .*build\/ .*web@.*\/var\/www\//m.test(calls)
+    // web@…:/var/www/… until 6 Dec 2026, the upload-only mvxsafe@…: since.
+    shipped: /^rsync .*build\/ .*(web@.*\/var\/www\/|mvxsafe@\S+:)/m.test(calls)
   };
 }
 

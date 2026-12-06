@@ -124,8 +124,9 @@ export function runDeploy(
   );
   shimOf('rsync', 'exit 0');
   shimOf('ssh', 'exit 0');
-  // Since 6 Dec 2026 deploy.sh wants the site's own deploy key; rsync and ssh
-  // are shims, so a stand-in file is all it reads.
+  // Since 6 Dec 2026 deploy.sh wants the site's own deploy key
+  // (DEPLOY_KEY_MAINNET, DEPLOY_KEY_DEVNET); rsync and ssh are shims, so a
+  // stand-in file is all it reads.
   const key = join(shim, 'deploy-key');
   writeFileSync(key, 'stand-in\n');
   shimOf(
@@ -139,7 +140,8 @@ export function runDeploy(
     cwd: work,
     env: {
       ...process.env,
-      DEPLOY_KEY: key,
+      DEPLOY_KEY_MAINNET: key,
+      DEPLOY_KEY_DEVNET: key,
       ...env,
       PATH: `${shim}:${process.env.PATH}`
     },
