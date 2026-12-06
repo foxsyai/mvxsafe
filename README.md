@@ -15,8 +15,8 @@ Built after xsafe.io stopped working, so that the owners of these safes keep a w
   are the only thing in this app a person authors.
 - **Saved safes live in your browser.** Nothing is preloaded: anything you add
   is kept in local storage and goes nowhere else.
-- **No analytics and no third party scripts.** The content policy on the server allows the
-  MultiversX API and the WalletConnect relays, nothing else.
+- **No analytics and no third party scripts.** The content policy on the server allows MultiversX's
+  own hosts, WalletConnect and the MetaMask Snap's frame, nothing else (see [Deploying](#deploying)).
 
 ## State
 

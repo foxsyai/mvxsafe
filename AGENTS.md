@@ -31,8 +31,9 @@ npx tsc --noEmit
 ```
 
 CI runs those checks with the mainnet config, plus `pnpm audit --prod --audit-level=high` and
-`python3 scripts/ci/test_review_gate.py`. After `build-mainnet`, run `pnpm copy-devnet-config` so the
-generated `src/config/index.ts` shows no diff. `pnpm lint` runs eslint with `--fix`.
+`python3 scripts/ci/test_review_gate.py`. After `build-mainnet`, run `pnpm copy-devnet-config`, so that
+nothing started later without a `start-*` script reads the mainnet config (`src/config/index.ts` is
+generated and not in git). `pnpm lint` runs eslint with `--fix`.
 
 ## Network configuration
 
