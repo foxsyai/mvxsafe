@@ -11,18 +11,29 @@ them byte for byte. It needs Node 22 and a clone, nothing installed.
 
 The tool is `scripts/release/release.mjs`. It runs on a maintainer's own computer, never in CI.
 
-## The release key (once)
+## The release key
 
-1. In your own terminal: `node scripts/release/release.mjs keygen`. It asks for a passphrase twice (at
-   least 16 characters; five random words are good) and writes the private half to
-   `~/.config/mvxsafe/release-key.pem`, readable only by you. The file holds it sealed with AES-256-GCM
-   under a key that scrypt derives from the passphrase (N 2^18, r 8, p 1), so every guess at a copied file
-   costs about 256 MiB and most of a second; its public half is kept in the clear. It refuses to replace a
-   key that is already there.
-2. The private half stays on that computer, with one offline backup. It never reaches GitHub, CI, a
-   server, a chat or an AI session. Type the passphrase yourself, at every release.
-3. The tool prints the public half and its fingerprint. The public half goes into `release-key.pub`, the
-   fingerprint into the README and SECURITY.md, through a pull request like any other change.
+FOXSY signs all its projects with one key (decided 6 December 2026): the Ed25519 key foxleague-agent
+made on 20 November 2026, whose installed agents check every update against it. Its public half is in
+foxleague-agent's [`src/update/keys.ts`](https://github.com/foxsyai/foxleague-agent/blob/main/src/update/keys.ts) and, byte for byte the same, in `release-key.pub`
+here. Fingerprint:
+
+```
+SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e
+```
+
+- The private half is where foxleague-agent made it, `~/.config/foxleague-agent/release-key.pem`, on the
+  owner's computer, readable only by them, with one offline backup. It never reaches GitHub, CI, a
+  server, a chat or an AI session. `release.mjs build` reads it there unless `--key` names another file.
+- That file is PKCS#8 under a passphrase, as foxleague-agent writes it, and it is read as it is. Its
+  public half shows only once the passphrase opens it, so the check that it is the tag's key runs after
+  the build, before anything is signed.
+- Type the passphrase yourself, at every release.
+
+`node scripts/release/release.mjs keygen` makes a new key, for a rotation or a fork: at least 16
+characters of passphrase, the private half sealed with AES-256-GCM under a key that scrypt derives from
+it (N 2^18, r 8, p 1), in `~/.config/mvxsafe/release-key.pem`. It refuses to replace a key that is
+already there.
 
 ## A release, step by step
 
@@ -37,8 +48,8 @@ The tool is `scripts/release/release.mjs`. It runs on a maintainer's own compute
 5. **Build and sign.** `node scripts/release/release.mjs build X.Y.Z --notes notes.txt`. It builds the
    tag's mainnet site in a fresh checkout (`pnpm install --frozen-lockfile`, `pnpm build-mainnet`),
    writes the manifest, and only then asks for the passphrase and signs: the passphrase is not in memory
-   while the build runs. Before the build it checks, from the key's public half, that the key is the one
-   the tag holds. The files land in `~/mvxsafe-releases/vX.Y.Z/`,
+   while the build runs. It checks that the key is the one the tag holds before it signs (before the
+   build already, for a key file whose public half is in the clear). The files land in `~/mvxsafe-releases/vX.Y.Z/`,
    outside the repository, since `deploy.sh` refuses a tree with stray files.
 6. **Check it against the live site.** `node scripts/release/verify.mjs --dir ~/mvxsafe-releases/vX.Y.Z`
    must end with `OK`. If files differ, do not publish: either the site is not on that commit, or the
@@ -59,7 +70,7 @@ Every deploy to mainnet after that should be a release too: a site that no relea
 | A tag that does not exist, is not on `origin/main`, or whose `package.json` holds another version | The release is the tag, as `main` holds it. |
 | A tag without `release-key.pub` | Nobody could check that release. |
 | A key other than the one the tag holds | The signature would not verify for anyone. |
-| A key file sealed the old way (PKCS#8), and `--no-passphrase` for the real key | A copied key file must cost real work per guess. |
+| A passphrase that does not open the key file, and `keygen --no-passphrase` for a real key | A copied key file must cost work per guess. |
 | A build whose `version.txt` is not the tag's commit and `mainnet` | It would not be the site the tag describes. |
 | Output inside the repository | `deploy.sh` refuses a tree with stray files. |
 | Notes that are empty or longer than 1,500 characters | They are read by the people who use the site. |
@@ -75,7 +86,7 @@ Every deploy to mainnet after that should be a release too: a site that no relea
 
 ## Rotating the key
 
-Add the new public key in a pull request that replaces `release-key.pub`, with the new fingerprint in the
+The key is shared with foxleague-agent: rotate it in both projects together. Add the new public key in a pull request that replaces `release-key.pub`, with the new fingerprint in the
 README and SECURITY.md, and say in the next release's notes that the key changed and why. Releases made
 before keep verifying with the old key from their own tag: `node scripts/release/verify.mjs vX.Y.Z --key
 <old key file>`. If the private key may have been read by someone else, rotate at once and say so publicly.

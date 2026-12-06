@@ -1,18 +1,20 @@
 // The maintainers' side of a signed release (docs/RELEASING.md). Run on a
 // maintainer's own computer, never in CI:
 //
-//   node scripts/release/release.mjs keygen [--key <file>]
-//       makes the release key once. The private half goes to <file> (default
-//       ~/.config/mvxsafe/release-key.pem, readable only by you), sealed under a
-//       passphrase with scrypt, and is never printed. The public half is
-//       printed: it goes into release-key.pub. (--no-passphrase makes a
-//       throwaway key for trying the tool, and only with --key elsewhere.)
-//
 //   node scripts/release/release.mjs build <version> --notes <file> [--key <file>] [--out <dir>]
 //       builds the mainnet site from the tag v<version> in a clean checkout,
 //       lists every file with its sha256 in release.json, signs it and packs the
 //       site. The three files land in <dir> (default ~/mvxsafe-releases/v<version>),
 //       outside the repository, since deploy.sh refuses a tree with stray files.
+//       The key is FOXSY's one release key, by default where foxleague-agent
+//       keeps it (~/.config/foxleague-agent/release-key.pem).
+//
+//   node scripts/release/release.mjs keygen [--key <file>]
+//       makes a new key, for a rotation or a fork. The private half goes to
+//       <file> (default ~/.config/mvxsafe/release-key.pem, readable only by
+//       you), sealed under a passphrase with scrypt, and is never printed. The
+//       public half is printed: it goes into release-key.pub. (--no-passphrase
+//       makes a throwaway key for trying the tool, and only with --key elsewhere.)
 //
 // The private key never leaves the machine and never goes to GitHub.
 
@@ -41,21 +43,25 @@ import {
   RELEASE_SITE,
   archiveName,
   hashTree,
+  isEncryptedPkcs8,
   isSealedKey,
+  keyFilePublicPem,
   keyFingerprint,
   manifestBytes,
+  openKeyFile,
   parseManifest,
-  openKey,
   parseVersion,
   sealKey,
-  sealedPublicPem,
   sha256,
   signManifest,
   verifyManifest
 } from './manifest.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const DEFAULT_KEY_FILE = join(homedir(), '.config', 'mvxsafe', 'release-key.pem');
+/** FOXSY's one release key (6 Dec 2026), where foxleague-agent made it on 20 Nov 2026. */
+export const DEFAULT_KEY_FILE = join(homedir(), '.config', 'foxleague-agent', 'release-key.pem');
+/** Where keygen puts a new key. */
+export const NEW_KEY_FILE = join(homedir(), '.config', 'mvxsafe', 'release-key.pem');
 
 const git = (args, cwd = REPO) =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 }).trim();
@@ -89,21 +95,12 @@ const askHidden = (question) =>
 
 const spkiPem = (key) => createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString();
 
-/** The public half of a key file, read without its passphrase. */
-const publicOfKeyFile = (text) => {
-  if (isSealedKey(text)) return sealedPublicPem(text);
-  if (/ENCRYPTED/.test(text)) {
-    throw new Error('this key file is sealed the old way (PKCS#8, 2,048 PBKDF2 rounds): make the key again with this keygen');
-  }
-  return spkiPem(text);
-};
-
 const keygen = async (options) => {
-  const file = resolve(options.key ?? DEFAULT_KEY_FILE);
+  const file = resolve(options.key ?? NEW_KEY_FILE);
   if (existsSync(file)) {
     throw new Error(`${file} already exists: a release key is made once. Move it away first if you really mean to replace it.`);
   }
-  if (options.noPassphrase && file === resolve(DEFAULT_KEY_FILE)) {
+  if (options.noPassphrase && [NEW_KEY_FILE, DEFAULT_KEY_FILE].map((f) => resolve(f)).includes(file)) {
     throw new Error('the release key always has a passphrase: --no-passphrase is for a throwaway key, with --key elsewhere');
   }
   let passphrase;
@@ -204,9 +201,16 @@ const build = async (version, options) => {
   const keyFile = resolve(options.key ?? DEFAULT_KEY_FILE);
   const keyText = readFileSync(keyFile, 'utf8');
   // Checked before the build, from the public half; the passphrase is asked
-  // only after the build, so it is not in memory while the build runs.
-  if (publicOfKeyFile(keyText) !== spkiPem(keyPem)) {
+  // only after the build, so it is not in memory while the build runs. A
+  // PKCS#8 file shows its public half only once opened: checked after.
+  const knownPublic = keyFilePublicPem(keyText);
+  if (knownPublic !== null && knownPublic !== spkiPem(keyPem)) {
     throw new Error(`this key is not the one ${tag} holds in release-key.pub`);
+  }
+  if (knownPublic === null) {
+    console.log('The key file shows its public half only once the passphrase opens it: it is checked after the build.');
+  } else if (!isSealedKey(keyText)) {
+    console.log('Warning: this key file has no passphrase. Anyone who copies it can sign releases.');
   }
 
   const out = resolve(options.out ?? join(homedir(), 'mvxsafe-releases', tag));
@@ -255,9 +259,14 @@ const build = async (version, options) => {
     };
     const bytes = manifestBytes(manifest);
     parseManifest(bytes);
-    const privateKey = isSealedKey(keyText)
-      ? openKey(keyText, await askHidden('The release key passphrase: '))
-      : keyText;
+    const locked = isSealedKey(keyText) || isEncryptedPkcs8(keyText);
+    const passphrase = locked ? await askHidden('The release key passphrase: ') : undefined;
+    let privateKey;
+    try {
+      privateKey = openKeyFile(keyText, passphrase, keyPem);
+    } catch (error) {
+      throw new Error(String(error?.message ?? error).replace('release-key.pub', `release-key.pub of ${tag}`));
+    }
     const signature = signManifest(bytes, privateKey);
     if (!verifyManifest(bytes, signature, keyPem)) throw new Error('the signature does not verify with release-key.pub');
     writeFileSync(join(out, 'release.json'), bytes);

@@ -50,10 +50,11 @@ https://mvxsafe.io for every file of that release and compares each one, byte fo
 `OK` only if the site serves exactly what was signed. The key's fingerprint, which the script prints, is
 
 ```
-FINGERPRINT
+SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e
 ```
 
-Compare it with the one the maintainers publish. The footer of every page also names the commit it was
+It is FOXSY's one release key: the same key signs the updates of
+[foxleague-agent](https://github.com/foxsyai/foxleague-agent/blob/main/src/update/keys.ts), whose installed agents check every update against it. The footer of every page also names the commit it was
 built from, and a clean build of that commit gives the same files. How a release is made:
 [docs/RELEASING.md](docs/RELEASING.md).
 

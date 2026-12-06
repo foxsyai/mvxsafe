@@ -161,6 +161,12 @@ export const parseManifest = (bytes) => {
 // PBKDF2 rounds a guess (ops review of 5 Dec 2026). The public half is kept in
 // the clear, so a release checks it is the right key before the build and asks
 // for the passphrase only after it.
+//
+// FOXSY signs every project with one key (6 Dec 2026): the one foxleague-agent
+// made on 20 Nov 2026, which its installed agents check every update against.
+// That file is PKCS#8 under a passphrase, and it is read as it is: how well it
+// is sealed is decided there, where the key matters most. Its public half shows
+// only once the passphrase opens it, so a release checks it after the build.
 
 const KEY_LABEL = 'MVXSAFE RELEASE KEY';
 export const KEY_SCRYPT = Object.freeze({ N: 2 ** 18, r: 8, p: 1 });
@@ -261,6 +267,42 @@ export const openKey = (text, passphrase) => {
   const key = toEd25519Private(createPrivateKey({ key: der, format: 'der', type: 'pkcs8' }));
   if (!createPublicKey(key).export({ type: 'spki', format: 'der' }).equals(publicDer)) {
     throw new Error('the key file has been changed: its two halves do not belong together');
+  }
+  return key;
+};
+
+/** A key file in PKCS#8 under a passphrase, the way foxleague-agent keeps FOXSY's release key. */
+export const isEncryptedPkcs8 = (text) => String(text).includes('-----BEGIN ENCRYPTED PRIVATE KEY-----');
+
+/** The public half of a key file when it can be read without the passphrase, or null. */
+export const keyFilePublicPem = (text) => {
+  if (isSealedKey(text)) return sealedPublicPem(text);
+  if (isEncryptedPkcs8(text)) return null;
+  return createPublicKey(toEd25519Private(text)).export({ type: 'spki', format: 'pem' }).toString();
+};
+
+/**
+ * The private key of a key file of any kind this tool reads, and only if it is
+ * the key `publicPem` names. Throws on a wrong passphrase or another key.
+ */
+export const openKeyFile = (text, passphrase, publicPem) => {
+  let key;
+  if (isSealedKey(text)) {
+    key = openKey(text, passphrase);
+  } else if (isEncryptedPkcs8(text)) {
+    let object;
+    try {
+      object = createPrivateKey({ key: String(text), format: 'pem', passphrase: String(passphrase ?? '') });
+    } catch {
+      throw new Error('the passphrase does not open the release key');
+    }
+    key = toEd25519Private(object);
+  } else {
+    key = toEd25519Private(text);
+  }
+  const ours = createPublicKey(key).export({ type: 'spki', format: 'der' });
+  if (!ours.equals(ed25519Public(publicPem).export({ type: 'spki', format: 'der' }))) {
+    throw new Error('this key is not the one release-key.pub holds');
   }
   return key;
 };

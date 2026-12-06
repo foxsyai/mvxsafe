@@ -18,10 +18,13 @@ import { join } from 'node:path';
 import {
   compareSite,
   hashTree,
+  isEncryptedPkcs8,
   KEY_SCRYPT,
+  keyFilePublicPem,
   keyFingerprint,
   manifestBytes,
   openKey,
+  openKeyFile,
   parseManifest,
   sealedPublicPem,
   sealKey,
@@ -240,6 +243,60 @@ describe('the release key on disk', () => {
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the one release key, kept the way foxleague-agent keeps it', () => {
+  // foxleague-agent writes it as PKCS#8 under a passphrase (aes-256-cbc).
+  const PASS = 'a passphrase of its own';
+  const shared = generateKeyPairSync('ed25519');
+  const file = shared.privateKey
+    .export({
+      type: 'pkcs8',
+      format: 'pem',
+      cipher: 'aes-256-cbc',
+      passphrase: PASS
+    })
+    .toString();
+  const publicPem = shared.publicKey
+    .export({ type: 'spki', format: 'pem' })
+    .toString();
+  const bytes = manifestBytes(good());
+
+  it('is read as it is, and its public half shows only once opened', () => {
+    expect(isEncryptedPkcs8(file)).toBe(true);
+    expect(keyFilePublicPem(file)).toBeNull();
+    const key = openKeyFile(file, PASS, publicPem);
+    expect(verifyManifest(bytes, signManifest(bytes, key), publicPem)).toBe(
+      true
+    );
+  });
+
+  it('refuses a wrong passphrase, no passphrase, and a key other than the one named', () => {
+    expect(() => openKeyFile(file, 'not the passphrase', publicPem)).toThrow(
+      /does not open/
+    );
+    expect(() => openKeyFile(file, undefined, publicPem)).toThrow(
+      /does not open/
+    );
+    const other = generateKeyPairSync('ed25519')
+      .publicKey.export({ type: 'spki', format: 'pem' })
+      .toString();
+    expect(() => openKeyFile(file, PASS, other)).toThrow(/not the one/);
+  });
+
+  it('a sealed key and a plain one tell their public half without a passphrase', () => {
+    const sealed = sealKey(shared.privateKey, 'five random words go here', {
+      N: 2 ** 14,
+      r: 8,
+      p: 1
+    });
+    expect(keyFilePublicPem(sealed)).toBe(publicPem);
+    const plain = shared.privateKey
+      .export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    expect(keyFilePublicPem(plain)).toBe(publicPem);
+    expect(() => openKeyFile(plain, undefined, publicPem)).not.toThrow();
   });
 });
 
