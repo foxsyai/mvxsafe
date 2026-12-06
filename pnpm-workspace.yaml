@@ -21,7 +21,6 @@ overrides:
   # 8 Oct 2026: qs (denial of service in the cross-window wallet provider),
   # pbkdf2 (denial of service in bip39, which the app never calls) and postcss
   # (build-time file read through a sourceMappingURL). None reachable here.
-  qs@<6.16.0: 6.16.0
   pbkdf2@<3.1.7: 3.1.7
   postcss@<8.5.23: 8.5.28
   # 21 Oct 2026: follow-redirects (credential headers kept across a redirect),
@@ -29,6 +28,12 @@ overrides:
   # 1 Nov 2026: moved to 1.16.2 for GHSA-mrwp-f3q8-3g9p, the same kind of leak
   # through cross-realm header lists (ops audit OPZ-08).
   follow-redirects@>=1.16.0 <1.16.2: 1.16.2
+  # 6 Dec 2026 (ops audit FIN-OPS-06): ws, memory exhaustion through unbounded
+  # automatic pong answers (GHSA-37g9-w4hg-h9qr), in sdk-dapp's websocket and
+  # WalletConnect clients. qs 6.16.1: stringify throws on arrayFormat comma.
+  ws@>=7.0.0 <7.5.14: 7.5.14
+  ws@>=8.0.0 <8.23.0: 8.23.0
+  qs@<6.16.1: 6.16.1
 # `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). What
 # it may pass over, each with no fixed release and no way into the bundle:
 # braces, reached only through @types/jest in sdk-dapp's dependencies.
