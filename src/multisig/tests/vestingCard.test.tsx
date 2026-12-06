@@ -194,6 +194,29 @@ describe('a batch to the pinned mvxvest', () => {
     ).toBe(plan.gasLimit);
   });
 
+  it('and on the path that pays fees, where the call goes to the safe itself', async () => {
+    const fees = factsWith({ fee: 10n ** 17n, tokenFeeBps: 10 });
+    mockFacts.current = fees;
+    const inspection = await inspectAction(
+      actionOf(await batch({ facts: fees })),
+      SAFE
+    );
+    const plan = inspection.perform;
+    if (!plan || plan.simulate) throw new Error('should be a budget');
+    expect(plan.parts.data).toBeGreaterThan(0n);
+    expect(
+      batchBudget({
+        pin,
+        safe: SAFE,
+        token: TOKEN,
+        cancelable: true,
+        label: 'Grants 2026',
+        entries,
+        facts: fees
+      })
+    ).toBe(plan.gasLimit);
+  });
+
   it('paying fees that match mvxvest now: green, and the fees are named', async () => {
     mockFacts.current = factsWith({ fee: 10n ** 17n, tokenFeeBps: 10 });
     const action = actionOf(
