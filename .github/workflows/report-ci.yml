@@ -31,7 +31,7 @@ jobs:
       # A pull request run counts only when it was a pull request INTO main: a run of a pull request into another
       # branch tests that branch's copy of ci.yml, while its result would land on the same head commit. GitHub
       # names the run's pull request when the head is in this repository; for a fork it names none, and then an
-      # open pull request into main must have exactly this head.
+      # open pull request into main must have exactly this head, from that fork.
       - name: The run belongs to a pull request into main
         if: ${{ github.event.workflow_run.event == 'pull_request' }}
         env:
@@ -47,7 +47,11 @@ jobs:
             # before the run ended) nothing vouches for the run (third review of PR #5).
             echo "::error::this CI run of a branch of this repository names no pull request into main"; exit 1
           else
-            n=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq "[.[] | select(.state == \"open\" and .base.ref == \"main\" and .head.sha == \"$SHA\")] | length")
+            # commits/<sha>/pulls, asked of this repository, lists nothing for a head that lives in a fork, so the
+            # status of every outside pull request stayed "Expected" (FIN-OPS-08, audit of 5 Dec 2026). The list of
+            # open pull requests into main names it. A failed read counts no line: refused, never passed.
+            n=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate \
+              --jq ".[] | select(.head.sha == \"$SHA\" and .head.repo.full_name == \"$HEAD_REPO\") | .number" | wc -l)
             [[ "$n" -ge 1 ]] || { echo "::error::no open pull request into main has this head"; exit 1; }
           fi
 

@@ -1,0 +1,40 @@
+# The dependency gate, once a day (FIN-OPS-06, audit of 5 Dec 2026). CI and deploy.sh both refuse when what
+# ships has a high advisory, but an advisory published between two pull requests turned that gate red on
+# 1 Dec 2026 and nothing said so: the next outside pull request's CI would have failed for a reason not its own,
+# and deploy.sh would have refused an urgent fix. This asks the same question of main every day. A failed
+# scheduled run shows red on the Actions page and GitHub mails it to whoever last changed the schedule below.
+# GitHub pauses schedules in a public repository after 60 days without activity; it says so on that page.
+#
+# Read-only: `pnpm audit` reads the lockfile, so nothing is installed and no package script runs. No secret, no
+# write permission, every action by commit (the ones ci.yml names).
+name: dependency audit
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      # The same command and level as ci.yml and deploy.sh; pnpm-workspace.yaml lists what is overridden.
+      - run: pnpm audit --prod --audit-level=high
