@@ -130,6 +130,12 @@ import the same file.
   (58,693,000 of it for the data), the upgrade 9,141,245 where it ran, the callback 3,425,018. The
   least that works is about 79.9M. mvxsafe gives this code 85.1M and refuses under 83.0M.
 
+  Carried out again on 6 Dec 2026 with mvxsafe's own rule, through `scripts/devnet/upgrade.mjs`,
+  which uses the builders and gas rules the app ships: the same devnet copy upgraded to its v2
+  source (27,332 bytes, code hash `a7acbf22…`, from a source in the safe's shard). Budget 80.0M,
+  action #52, success with no error anywhere in the transaction, the code and metadata as expected
+  (`e6ec217664c8c5585f7aea235e96446274b6bdf110dc45e8780aa41fbc745af0`).
+
   A **transfer-execute** to another shard is charged for all of its call data, after the gas it
   forwards, out of the 0.3M the multisig keeps for itself. A long call that way fails whole
   whatever gas it is given, so the card marks one over 150 bytes in amber. mvxsafe proposes calls

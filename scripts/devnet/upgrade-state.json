@@ -398,18 +398,59 @@
       "gasLimit": "4717118",
       "ok": true,
       "guarded": true
+    },
+    {
+      "label": "propose setFee 0.01 EGLD",
+      "hash": "ab68aabc2476194a7b0f392472bf1197d43f839a139e8533909a28d1459b8801",
+      "gasLimit": "6212363",
+      "ok": true,
+      "guarded": false
+    },
+    {
+      "label": "sign setFee 0.01 EGLD (#51)",
+      "hash": "7f4121c9817579c452e900aa96bc5ba9911b34de9c4b4c0190378f7621f30b2e",
+      "gasLimit": "5219792",
+      "ok": true,
+      "guarded": false
+    },
+    {
+      "label": "carry out setFee 0.01 EGLD (#51)",
+      "hash": "a5edd88a923e57f45ebf904dc204cc4e8441de0448da9a999b386a98c22c3d23",
+      "gasLimit": "19300000",
+      "ok": true,
+      "guarded": false
+    },
+    {
+      "label": "propose upgrade mvxvest to a7acbf22...",
+      "hash": "d55dc229896765e73b2521ada01d714023be0e8b0503f04062bd2acf86fab203",
+      "gasLimit": "6456094",
+      "ok": true,
+      "guarded": false
+    },
+    {
+      "label": "sign upgrade mvxvest to a7acbf22... (#52)",
+      "hash": "dce95996b9107c1199e01f8bda2796ae1356ffc47f28adf1b512f7268b03f221",
+      "gasLimit": "5136636",
+      "ok": true,
+      "guarded": false
+    },
+    {
+      "label": "carry out upgrade mvxvest to a7acbf22... (#52)",
+      "hash": "e6ec217664c8c5585f7aea235e96446274b6bdf110dc45e8780aa41fbc745af0",
+      "gasLimit": "80000000",
+      "ok": true,
+      "guarded": false
     }
   ],
   "safe": "erd1qqqqqqqqqqqqqpgqa36jq897x6drcq8arsumtw7tns8f98t3xezs2vdjvf",
   "vest": "erd1qqqqqqqqqqqqqpgqntmhxqa29ar4juhlprjjxaq790ykcj3uaujq2l9dzg",
   "source": "erd1qqqqqqqqqqqqqpgqsy2ept5xx2cprx3htj0l5lwkk52hh9amxezsygtpgl",
   "sourceB": "erd1qqqqqqqqqqqqqpgqhl2cqzx59s7t9j5n9svwvpgcd6e0tvwgxezsyw6deg",
-  "setFee": 6,
-  "upgrade": 8,
   "redcards": [
     9,
     10,
     11
   ],
-  "guardedSource": "erd1qqqqqqqqqqqqqpgqxm3d8p4rlrhmmsrgtsgxjh3k3dr45t4qzc0s2yx3us"
+  "guardedSource": "erd1qqqqqqqqqqqqqpgqxm3d8p4rlrhmmsrgtsgxjh3k3dr45t4qzc0s2yx3us",
+  "setFee": 51
 }

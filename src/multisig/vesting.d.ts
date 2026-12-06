@@ -180,6 +180,15 @@ export declare const batchActionBytes: (input: {
   entries: NewVesting[];
   facts: VestingFacts;
 }) => number;
+export declare const batchBudget: (input: {
+  pin: VestingPin;
+  safe: string;
+  token: string;
+  cancelable: boolean;
+  label: string;
+  entries: NewVesting[];
+  facts: VestingFacts;
+}) => bigint;
 export declare const asyncDataBytesOf: (parts: Uint8Array[]) => number;
 export declare const actionBytesOf: (
   to: string,

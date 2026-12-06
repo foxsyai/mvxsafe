@@ -58,8 +58,10 @@ commit and the network into the bundle and into `/version.txt`, which `deploy.sh
   signature of every wallet; `settleTrackedTransactions.ts` settles the transaction toasts from the nodes.
 - `src/components/Propose/*` are the forms, `src/components/Pending/*` the cards of pending actions and
   their checks. Pages: `Safes`, `Safe`, `Create`, `Guide`, `Unlock`.
-- `src/lib/*` is the only place that imports `@multiversx/sdk-*` deep paths. Add what you need to the
-  matching `lib/sdkDapp/*.ts` re-export and import it from `lib`.
+- App code reaches `@multiversx/sdk-*` deep paths (`out/...`) through `src/lib/*`. Add what you need to
+  the matching `lib/sdkDapp/*.ts` re-export and import it from `lib`. One exception so far:
+  `src/helpers/signAndSendTransactions.ts` imports `setAccountNonce` directly. Tests may import deep
+  paths to drive sdk-dapp's store.
 - `src/abi/multisig-legacy.abi.json` is written by hand to match the deployed contract;
   `public/contracts/multisig.wasm` is the exact bytecode a new safe gets.
 - `src/__audit__/` holds the proofs of earlier audit findings. Never weaken one to make it pass.

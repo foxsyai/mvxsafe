@@ -79,12 +79,15 @@ The network is chosen at build time: each `copy-*-config` script copies
 ./deploy.sh             # mainnet -> https://mvxsafe.io
 ```
 
-Static, served by nginx on the websites droplet (`web@134.209.228.52`) from
-`/var/www/mvxsafe.io`, with a Let's Encrypt certificate that renews itself. The vhost is
-`/etc/nginx/sites-available/mvxsafe.io` and sets HSTS, `X-Frame-Options: DENY` and a content
-policy allowing only MultiversX's own hosts (API, gateway, websocket, web wallet), WalletConnect and
-the MetaMask Snap's frame. **If the app ever needs a new host, that policy must allow it or the browser blocks the
-call.** Nine other sites share that nginx; a backup from before this site existed is at
+Static, served by nginx on the websites droplet from `/srv/mvxsafe/mvxsafe.io` (devnet:
+`/srv/mvxsafe/devnet.mvxsafe.io`), with a Let's Encrypt certificate that renews itself. `deploy.sh`
+uploads as `mvxsafe`, an account that can do nothing but rsync into one of those folders: each site
+has its own key (`~/.ssh/mvxsafe_deploy_mainnet`, `~/.ssh/mvxsafe_deploy_devnet`), bound on the
+server to its folder, and `/srv/mvxsafe` belongs to root, so no other site's deploy can write or swap
+them. The vhost is `/etc/nginx/sites-available/mvxsafe.io` and sets HSTS, `X-Frame-Options: DENY` and
+a content policy allowing only MultiversX's own hosts (API, gateway, websocket, web wallet),
+WalletConnect and the MetaMask Snap's frame, with no workers (`worker-src 'none'`). **If the app
+ever needs a new host, that policy must allow it or the browser blocks the call.** Nine other sites share that nginx; a backup from before this site existed is at
 `/root/nginx-backup-20261006.tgz`.
 
 ## Built on

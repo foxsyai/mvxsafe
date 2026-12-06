@@ -734,20 +734,19 @@ export const vestingProblem = ({
     return `mvxvest's fee is ${formatRawAmount(payment.egldFee, 18)} EGLD for these ${entries.length} vestings, paid from the safe's own EGLD; the safe holds only ${formatRawAmount(facts.safeEgld, 18)}, not enough EGLD for the fee.`;
 
   const args = encodeCreateBatchArgs({ cancelable, label, entries });
-  const { to, parts } = createCall(pin, safe, id, payment, args);
+  const { parts } = createCall(pin, safe, id, payment, args);
   const bytes = storedBytes(parts);
   if (bytes > MAX_ARGUMENT_BYTES)
     return `This batch is ${bytes.toLocaleString('en-US')} bytes, where the safe can only return a proposal of up to about ${MAX_ARGUMENT_BYTES.toLocaleString('en-US')}: a larger one could never be shown or carried out. It would hide every other pending action. Split it into smaller batches.`;
-  const budget = performBudget(
-    vestingGasNeed({
-      entries,
-      cancelable,
-      feesPaid: payment.tokenFee > 0n || payment.egldFee > 0n,
-      actionBytes: actionBytesOf(to, 0n, parts)
-    }),
-    CALLBACK_GAS,
-    asyncDataGas(asyncDataBytesOf(parts))
-  );
+  const budget = batchBudget({
+    pin,
+    safe,
+    token: id,
+    cancelable,
+    label,
+    entries,
+    facts
+  });
   if (budget > MAX_GAS)
     return `Carrying this batch out would need ${budget.toLocaleString('en-US')} gas, more than one transaction may use. Split it into smaller batches.`;
   return '';
@@ -790,6 +789,41 @@ export const batchActionBytes = ({
     args
   );
   return actionBytesOf(to, 0n, parts);
+};
+
+/**
+ * The gas a batch's carry-out is given, VM hardening v1's charge on its data
+ * included: the figure the form shows, the one checked against MAX_GAS, and
+ * the one the pending card gives (inspectCall), worked out once.
+ */
+export const batchBudget = ({
+  pin,
+  safe,
+  token,
+  cancelable,
+  label,
+  entries,
+  facts
+}) => {
+  const payment = vestingPayment(entries, facts);
+  const args = encodeCreateBatchArgs({ cancelable, label, entries });
+  const { to, parts } = createCall(
+    pin,
+    safe,
+    String(token).trim(),
+    payment,
+    args
+  );
+  return performBudget(
+    vestingGasNeed({
+      entries,
+      cancelable,
+      feesPaid: payment.tokenFee > 0n || payment.egldFee > 0n,
+      actionBytes: actionBytesOf(to, 0n, parts)
+    }),
+    CALLBACK_GAS,
+    asyncDataGas(asyncDataBytesOf(parts))
+  );
 };
 
 /** Why this cancel must not be proposed, or '' when it may. */

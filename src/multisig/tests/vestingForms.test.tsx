@@ -24,7 +24,12 @@ import { CancelVestingForm } from 'components/Propose/CancelVestingForm';
 import { ProposePanel } from 'components/Propose/ProposePanel';
 import { VestingForm } from 'components/Propose/VestingForm';
 import { proposeCancelVesting, proposeVestings } from 'multisig/actions';
-import { mvxvestFor, trancheSchedule, VestingFacts } from 'multisig/vesting';
+import {
+  batchBudget,
+  mvxvestFor,
+  trancheSchedule,
+  VestingFacts
+} from 'multisig/vesting';
 import type { HeldCancelKey, VestingState } from 'multisig/vestingReads';
 import { ALICE, BOB, SAFE } from '../../__audit__/display/fixtures';
 
@@ -153,6 +158,44 @@ describe('Create vestings', () => {
     expect(
       screen.getByText(/set both to zero first \(setFee 0 and setTokenFee 0\)/)
     ).toBeInTheDocument();
+  });
+
+  it("shows the carry-out budget the card will give, the data charge included (PR #30's review)", async () => {
+    for (const facts of [
+      factsWith(),
+      factsWith({ fee: 10n ** 17n, tokenFeeBps: 10 })
+    ]) {
+      jest.clearAllMocks();
+      mockFacts.current = facts;
+      const { unmount } = render(
+        <VestingForm
+          safe={SAFE}
+          signer={signer}
+          tokens={tokens}
+          onProposed={() => undefined}
+        />
+      );
+      await act(async () => undefined);
+      rows(
+        [ALICE, BOB]
+          .flatMap((who, at) => [
+            `${who}, ${year}-0${at + 2}-01, 10`,
+            `${who}, ${year}-0${at + 5}-01, 20`,
+            `${who}, ${year}-1${at}-01, 30`
+          ])
+          .join('\n')
+      );
+      const shown = screen.getByText(/Carrying it out is given/).textContent;
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      const [, , input] = (proposeVestings as jest.Mock).mock.calls[0];
+      const budget = batchBudget({ ...input, safe: SAFE, facts });
+      expect(shown).toContain(
+        `given ${(Number(budget) / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M gas`
+      );
+      unmount();
+    }
   });
 
   it('proposes nothing when the fees changed between showing them and pressing Propose', async () => {
