@@ -77,7 +77,9 @@ commit and the network into the bundle and into `/version.txt`, which `deploy.sh
 - No new host without a matching change to the server's content policy, which is not in this repository.
   No analytics and no third-party scripts.
 - Never commit a key, recovery words, a PEM or a token. Test keys live outside the repository.
-- A change to `.github/` or `scripts/ci/` is checked by hand by a maintainer.
+- A change to `.github/` or `scripts/ci/`, or to what steers the AI reviewer (`CLAUDE.md`, `AGENTS.md`,
+  `.claude/`, `.mcp.json` and the like: see the review workflow's hand-check step), is checked by hand by a
+  maintainer.
 - ESLint enforces sorted imports and exports, Prettier formatting and the React hooks rules.
 
 ## Testing
