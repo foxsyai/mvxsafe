@@ -15,8 +15,8 @@ Built after xsafe.io stopped working, so that the owners of these safes keep a w
   are the only thing in this app a person authors.
 - **Saved safes live in your browser.** Nothing is preloaded: anything you add
   is kept in local storage and goes nowhere else.
-- **No analytics and no third party scripts.** The content policy on the server allows the
-  MultiversX API and the WalletConnect relays, nothing else.
+- **No analytics and no third party scripts.** The content policy on the server allows MultiversX's
+  own hosts, WalletConnect and the MetaMask Snap's frame, nothing else (see [Deploying](#deploying)).
 
 ## State
 
@@ -82,8 +82,8 @@ The network is chosen at build time: each `copy-*-config` script copies
 Static, served by nginx on the websites droplet (`web@134.209.228.52`) from
 `/var/www/mvxsafe.io`, with a Let's Encrypt certificate that renews itself. The vhost is
 `/etc/nginx/sites-available/mvxsafe.io` and sets HSTS, `X-Frame-Options: DENY` and a content
-policy allowing only the MultiversX API and gateway plus the WalletConnect
-relays. **If the app ever needs a new host, that policy must allow it or the browser blocks the
+policy allowing only MultiversX's own hosts (API, gateway, websocket, web wallet), WalletConnect and
+the MetaMask Snap's frame. **If the app ever needs a new host, that policy must allow it or the browser blocks the
 call.** Nine other sites share that nginx; a backup from before this site existed is at
 `/root/nginx-backup-20261006.tgz`.
 
@@ -99,19 +99,20 @@ two imports that were never published. The template's own README is kept at
 Pin `@multiversx/sdk-core` to 15.x: `sdk-dapp` 5.7 does not accept 16.
 The multisig API is identical in both.
 
+## Credits
+
+- **xSafe**, built by ValidBlocks, was the interface for MultiversX multisig safes until its site,
+  xsafe.io, went offline. mvxsafe was written so that their boards keep a way in. It shares no code with
+  xSafe; it operates the same MultiversX contract. A safe on the build described above can act here; one
+  on other code is shown, with every action held.
+- **MultiversX** wrote the multisig contract ([mx-contracts-rs](https://github.com/multiversx/mx-contracts-rs))
+  and the template dApp this app started from.
+
 ## Contributing
 
-Pull requests into `main` are welcome. When one is a candidate to merge, a maintainer adds the
-label `merge-check`. That starts two checks, which must both pass. The pull request also needs a
-maintainer's approval:
-
-- **CI** (`mvxsafe/ci`): lint, types, the tests and the build.
-- **An AI review** (`mvxsafe/review`): Claude Code reads the change, comments on what it finds and
-  gives a verdict. A blocking finding keeps the pull request from merging.
-
-Opening or updating a pull request starts nothing on its own. After a new commit, remove `merge-check` and add it again: GitHub starts the checks only when the
-label is added. A change to `.github/` or `scripts/ci/` is checked by hand.
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how, and what a change
+needs. A security hole is reported privately, never in an issue: [SECURITY.md](SECURITY.md).
 
 ## Licence
 
-GPL-3.0-or-later, inherited from the template.
+GPL-3.0-or-later, inherited from the template: [LICENSE](LICENSE) and [NOTICE](NOTICE).

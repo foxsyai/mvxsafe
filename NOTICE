@@ -1,0 +1,18 @@
+mvxsafe
+Copyright 2026 Foxsy AI
+
+mvxsafe is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at
+your option) any later version. It is distributed WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See LICENSE for the full text.
+
+It began as a copy of the MultiversX dApp template, mx-template-dapp 3.0.3
+(https://github.com/multiversx/mx-template-dapp), by MultiversX, licensed GPL-3.0-or-later. That is why
+mvxsafe carries the same licence.
+
+Not covered by the licence:
+- public/contracts/multisig.wasm: the bytecode of MultiversX's multisig smart contract
+  (https://github.com/multiversx/mx-contracts-rs), read from the chain, where every safe that uses it
+  already holds a copy. It is shipped unchanged so that a new safe runs exactly the same code.
+- The name mvxsafe and its mark (brand/ and the icons in public/): all rights reserved by Foxsy AI. A
+  fork is welcome under another name.
