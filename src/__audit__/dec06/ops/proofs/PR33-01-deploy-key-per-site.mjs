@@ -9,15 +9,25 @@
 // rsync and ssh only recorded, the ssh command rsync was given included:
 //
 //   1. a DEPLOY_KEY in the shell: refused, nothing shipped;
-//   2. devnet with only mainnet's key at hand: refused, nothing shipped;
-//   3. control, mainnet: ships with mainnet's key;
-//   4. control, devnet: ships with devnet's key.
+//   2. devnet, its variable naming a file that is not there: refused;
+//   3. devnet, its variable unset, only mainnet's key in ~/.ssh: refused;
+//   4. devnet, its variable unset, mainnet's variable set: refused (a script
+//      that fell back to mainnet's key would put a devnet build on
+//      mvxsafe.io);
+//   5. control, mainnet: ships with mainnet's key;
+//   6. control, devnet: ships with devnet's key;
+//   7. control, mainnet with no variable: ships with the key in ~/.ssh.
+//
+// Cases 3, 4 and 7 run with a HOME of their own, whose .ssh holds only
+// mvxsafe_deploy_mainnet; corepack keeps its own cache, so pnpm is not fetched
+// again.
 //
 // Exit 1 while any case goes the wrong way.
 //
 //   FAST=1 node src/__audit__/dec06/ops/proofs/PR33-01-deploy-key-per-site.mjs
 //   DEPLOY_SH=/path/to/deploy.sh FAST=1 node ...   # another copy of the script
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   indent,
@@ -32,6 +42,16 @@ const devKey = join(repo.work, '..', 'key-devnet');
 writeFileSync(mainKey, 'stand-in for the mainnet key\n');
 writeFileSync(devKey, 'stand-in for the devnet key\n');
 const keys = { DEPLOY_KEY_MAINNET: mainKey, DEPLOY_KEY_DEVNET: devKey };
+const home = join(repo.work, '..', 'home');
+mkdirSync(join(home, '.ssh'), { recursive: true });
+const homeKey = join(home, '.ssh', 'mvxsafe_deploy_mainnet');
+writeFileSync(homeKey, 'stand-in for the mainnet key in ~/.ssh\n');
+const ownHome = {
+  HOME: home,
+  COREPACK_HOME:
+    process.env.COREPACK_HOME ?? join(homedir(), '.cache', 'node', 'corepack'),
+  npm_config_update_notifier: 'false'
+};
 // rsync records the ssh command it would use, which names the key.
 const shims = { rsync: `echo "rsh $RSYNC_RSH" >> "${log}"\nexit 0` };
 const refused = (r, text) =>
@@ -50,9 +70,22 @@ const cases = [
     good: (r) => refused(r, 'DEPLOY_KEY is set')
   },
   {
-    name: "devnet with only mainnet's key at hand",
+    name: 'devnet, its variable naming a file that is not there',
     network: 'devnet',
     env: { ...keys, DEPLOY_KEY_DEVNET: join(repo.work, '..', 'no-such-key') },
+    good: (r) => refused(r, 'no deploy key')
+  },
+  {
+    name: "devnet, its variable unset, only mainnet's key in ~/.ssh",
+    network: 'devnet',
+    env: { ...ownHome, DEPLOY_KEY_MAINNET: '', DEPLOY_KEY_DEVNET: '' },
+    good: (r) =>
+      refused(r, `no deploy key at ${home}/.ssh/mvxsafe_deploy_devnet`)
+  },
+  {
+    name: "devnet, its variable unset, mainnet's variable set",
+    network: 'devnet',
+    env: { ...ownHome, DEPLOY_KEY_MAINNET: mainKey, DEPLOY_KEY_DEVNET: '' },
     good: (r) => refused(r, 'no deploy key')
   },
   {
@@ -66,6 +99,12 @@ const cases = [
     network: 'devnet',
     env: keys,
     good: (r) => shippedWith(r, devKey)
+  },
+  {
+    name: 'control: mainnet with no variable ships with the key in ~/.ssh',
+    network: 'mainnet',
+    env: { ...ownHome, DEPLOY_KEY_MAINNET: '', DEPLOY_KEY_DEVNET: '' },
+    good: (r) => shippedWith(r, homeKey)
   }
 ];
 
