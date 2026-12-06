@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  ENTRY_PAGES,
   REPOSITORY,
   compareSite,
   keyFingerprint,
@@ -84,10 +85,13 @@ const main = async () => {
 
   const site = option('--site') ?? manifest.site;
   const count = Object.keys(manifest.files).length;
-  console.log(`Asking ${site} for its ${count} files...\n`);
+  console.log(`Asking ${site} for its ${count} files and the ${ENTRY_PAGES.length} pages a visitor opens...\n`);
   const problems = await compareSite(manifest, (url, init) => fetch(url, init), site);
   if (problems.length === 0) {
-    console.log(`OK: ${site} serves exactly release v${manifest.version} (${manifest.commit.slice(0, 7)}), all ${count} files.`);
+    console.log(
+      `OK: ${site} serves exactly release v${manifest.version} (${manifest.commit.slice(0, 7)}), all ${count} files` +
+        ` and the released index.html at every page.`
+    );
     return;
   }
   for (const { path, why } of problems) console.log(`  ${path} ${why}`);
@@ -97,7 +101,9 @@ const main = async () => {
   } catch {
     // Already reported above.
   }
-  console.log(`FAILED: ${problems.length} of ${count} files differ from release v${manifest.version}.`);
+  console.log(
+    `FAILED: ${problems.length} of ${count} files and ${ENTRY_PAGES.length} pages differ from release v${manifest.version}.`
+  );
   console.log('If the site is on a newer or older release, check that one by its tag.');
   process.exit(1);
 };

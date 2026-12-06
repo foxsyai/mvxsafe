@@ -4,12 +4,23 @@
 // The signed release (scripts/release): a manifest of every file of the built
 // mainnet site, signed with the maintainers' Ed25519 key, which anyone can
 // check against what mvxsafe.io serves.
-import { spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  sign as cryptoSign,
+  verify as cryptoVerify,
+  generateKeyPairSync
+} from 'node:crypto';
+import {
+  appendFileSync,
+  chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -17,6 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   compareSite,
+  ENTRY_PAGES,
   hashTree,
   isEncryptedPkcs8,
   KEY_SCRYPT,
@@ -28,9 +40,13 @@ import {
   parseManifest,
   sealedPublicPem,
   sealKey,
+  SIGNED_CONTEXT,
   signManifest,
   verifyManifest
 } from '../../scripts/release/manifest.js';
+
+// The repository root, two levels above this file.
+const ROOT = join(__dirname, '..', '..');
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -163,12 +179,49 @@ describe('the signature', () => {
     ).toBe(false);
   });
 
+  it('covers a line of its own before the manifest, so the shared key never signs the same bytes for two programs', () => {
+    const maintainers = keys();
+    const bytes = manifestBytes(good());
+    const signature = signManifest(bytes, maintainers.privatePem);
+    const publicKey = createPublicKey(maintainers.publicPem);
+    const raw = Buffer.from(bytes);
+    const asSigned = Buffer.concat([Buffer.from(SIGNED_CONTEXT), raw]);
+    const sig = Buffer.from(signature, 'base64');
+    expect(SIGNED_CONTEXT).toBe('mvxsafe release v1\n');
+    expect(cryptoVerify(null, asSigned, publicKey, sig)).toBe(true);
+    // A release's signature is no signature of the bytes alone...
+    expect(cryptoVerify(null, raw, publicKey, sig)).toBe(false);
+    // ...and a signature of the bytes alone, as another program makes them
+    // with the same key, is no release's.
+    const plain = cryptoSign(
+      null,
+      raw,
+      createPrivateKey(maintainers.privatePem)
+    ).toString('base64');
+    expect(verifyManifest(bytes, plain, maintainers.publicPem)).toBe(false);
+  });
+
   it('names a key by a fingerprint anyone can compare', () => {
     const maintainers = keys();
     const print = keyFingerprint(maintainers.publicPem);
     expect(print).toMatch(/^SHA256:[0-9a-f]{4}( [0-9a-f]{4}){15}$/);
     expect(keyFingerprint(maintainers.publicPem)).toBe(print);
     expect(keyFingerprint(keys().publicPem)).not.toBe(print);
+  });
+});
+
+describe('the key this repository publishes', () => {
+  it('has the fingerprint that README.md, SECURITY.md and docs/RELEASING.md give', () => {
+    const print = keyFingerprint(
+      readFileSync(join(ROOT, 'release-key.pub'), 'utf8')
+    );
+    for (const doc of ['README.md', 'SECURITY.md', 'docs/RELEASING.md']) {
+      const text = readFileSync(join(ROOT, doc), 'utf8');
+      expect({ doc, names: text.includes(print) }).toEqual({
+        doc,
+        names: true
+      });
+    }
   });
 });
 
@@ -305,12 +358,18 @@ describe('the site against the release', () => {
     (files: Record<string, string>, status: Record<string, number> = {}) =>
     async (url: string) => {
       const path = new URL(url).pathname.slice(1);
-      const code = status[path] ?? (path in files ? 200 : 404);
+      // As nginx does: a page of the app is answered with index.html.
+      const body =
+        path in files
+          ? files[path]
+          : ENTRY_PAGES.includes(`/${path}`)
+            ? files['index.html']
+            : undefined;
+      const code = status[path] ?? (body === undefined ? 404 : 200);
       return {
         status: code,
         ok: code === 200,
-        arrayBuffer: async () =>
-          new TextEncoder().encode(files[path] ?? '').buffer
+        arrayBuffer: async () => new TextEncoder().encode(body ?? '').buffer
       };
     };
 
@@ -333,14 +392,47 @@ describe('the site against the release', () => {
     );
   });
 
-  it('reads every file from the release site, never from another host', async () => {
+  it('names a page that is not the released index.html, though /index.html is', async () => {
+    const problems = await compareSite(
+      good(),
+      serve(
+        {
+          ...SITE_FILES,
+          '': '<!doctype html><script src="/assets/other.js"></script>'
+        },
+        { guide: 404 }
+      )
+    );
+    expect(problems).toEqual([
+      {
+        path: '/',
+        why: expect.stringMatching(/not the released index\.html/)
+      },
+      { path: '/guide', why: 'answered 404' }
+    ]);
+  });
+
+  it('reads every file and every page from the release site, never from another host', async () => {
     const asked: string[] = [];
     const fetcher = async (url: string) => {
       asked.push(url);
       return serve(SITE_FILES)(url);
     };
     await compareSite(good(), fetcher, 'https://mvxsafe.io/');
-    expect(asked.length).toBe(Object.keys(SITE_FILES).length);
+    expect(asked.length).toBe(
+      Object.keys(SITE_FILES).length + ENTRY_PAGES.length
+    );
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        'https://mvxsafe.io/',
+        'https://mvxsafe.io/guide',
+        'https://mvxsafe.io/create',
+        'https://mvxsafe.io/unlock'
+      ])
+    );
+    expect(
+      asked.some((url) => url.startsWith('https://mvxsafe.io/safe/erd1'))
+    ).toBe(true);
     expect(asked.every((url) => url.startsWith('https://mvxsafe.io/'))).toBe(
       true
     );
@@ -365,5 +457,196 @@ describe('hashing a built site', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('release.mjs build, in a throwaway repository', () => {
+  // A repository of its own: the release tool as it is here, a package.json
+  // and a release key made for the test, pushed to a bare origin and tagged
+  // v1.0.0. `pnpm` is a stand-in that "builds" a tiny site, or misbehaves as a
+  // case asks, so nothing is installed and nothing leaves the machine. Every
+  // folder is removed again after each case.
+  let dir: string;
+  let work: string;
+  let keyFile: string;
+  let publicPem: string;
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', work, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe']
+    }).trim();
+  const tool = (file = '') => join(work, 'scripts', 'release', file);
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mvxsafe-release-cli-'));
+    work = join(dir, 'work');
+    mkdirSync(tool(), { recursive: true });
+    for (const file of ['release.mjs', 'manifest.js']) {
+      copyFileSync(join(ROOT, 'scripts', 'release', file), tool(file));
+    }
+    writeFileSync(
+      join(work, 'package.json'),
+      JSON.stringify({ name: 'mvxsafe', version: '1.0.0' }, null, 2) + '\n'
+    );
+    const key = keys();
+    publicPem = key.publicPem;
+    writeFileSync(join(work, 'release-key.pub'), key.publicPem);
+    keyFile = join(dir, 'key.pem');
+    writeFileSync(keyFile, key.privatePem);
+    writeFileSync(join(dir, 'notes.txt'), 'The first release.\n');
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin', 'pnpm'),
+      [
+        '#!/bin/sh',
+        'case "$1" in',
+        '  install) exit 0;;',
+        '  build-mainnet)',
+        '    mkdir -p build/assets',
+        "    printf '<!doctype html>' > build/index.html",
+        "    printf 'x' > build/assets/a.js",
+        '    printf \'%s mainnet\\n\' "${VERSION_TXT:-$(git rev-parse HEAD)}" > build/version.txt',
+        '    [ -z "$TOUCH_TOOL" ] || echo "// changed by the build" >> "$TOUCH_TOOL"',
+        '    exit 0;;',
+        'esac',
+        'exit 1',
+        ''
+      ].join('\n')
+    );
+    chmodSync(join(dir, 'bin', 'pnpm'), 0o755);
+    execFileSync('git', ['init', '-q', '-b', 'main', work]);
+    git('config', 'user.email', 'release@example.invalid');
+    git('config', 'user.name', 'release');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'v1.0.0');
+    execFileSync('git', ['init', '-q', '--bare', join(dir, 'origin.git')]);
+    git('remote', 'add', 'origin', join(dir, 'origin.git'));
+    git('push', '-q', 'origin', 'main');
+    git('tag', 'v1.0.0');
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const build = (
+    version: string,
+    {
+      env = {},
+      out = join(dir, 'out')
+    }: { env?: Record<string, string>; out?: string } = {}
+  ) =>
+    spawnSync(
+      process.execPath,
+      [
+        tool('release.mjs'),
+        'build',
+        version,
+        '--notes',
+        join(dir, 'notes.txt'),
+        '--key',
+        keyFile,
+        '--out',
+        out
+      ],
+      {
+        cwd: work,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: join(dir, 'home'),
+          PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+          ...env
+        }
+      }
+    );
+  const signed = () => existsSync(join(dir, 'out', 'release.json.sig'));
+
+  it('signs the tag it is given, as it is (control)', () => {
+    const run = build('1.0.0');
+    // git and node say a word or two on stderr; a refusal is what matters.
+    expect({
+      status: run.status,
+      refused: run.stderr.match(/REFUSING.*/)?.[0]
+    }).toEqual({ status: 0, refused: undefined });
+    const bytes = readFileSync(join(dir, 'out', 'release.json'));
+    const signature = readFileSync(
+      join(dir, 'out', 'release.json.sig'),
+      'utf8'
+    );
+    expect(verifyManifest(bytes, signature, publicPem)).toBe(true);
+    const manifest = parseManifest(bytes);
+    expect(manifest.commit).toBe(git('rev-parse', 'HEAD'));
+    expect(Object.keys(manifest.files)).toEqual([
+      'assets/a.js',
+      'index.html',
+      'version.txt'
+    ]);
+  });
+
+  it('refuses a release tool changed in the working tree, before the build', () => {
+    appendFileSync(tool('manifest.js'), '// not reviewed\n');
+    const run = build('1.0.0');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(
+      /before the build, the release tool .* is not as v1\.0\.0 holds it/
+    );
+    expect(existsSync(join(dir, 'out'))).toBe(false);
+  });
+
+  it('refuses a file the tag does not hold next to the tool', () => {
+    writeFileSync(tool('helper.js'), 'export {};\n');
+    const run = build('1.0.0');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/is not as v1\.0\.0 holds it/);
+  });
+
+  it("refuses a branch whose tool is not the tag's", () => {
+    git('checkout', '-q', '-b', 'a-contribution');
+    appendFileSync(tool('release.mjs'), '// from a branch\n');
+    git('commit', '-q', '-am', 'a change to the release tool');
+    const run = build('1.0.0');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/is not as v1\.0\.0 holds it/);
+  });
+
+  it('refuses a release tool the build changed, before the key is opened', () => {
+    const run = build('1.0.0', { env: { TOUCH_TOOL: tool('manifest.js') } });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(
+      /after the build, the release tool .* is not as v1\.0\.0 holds it/
+    );
+    expect(signed()).toBe(false);
+  });
+
+  it('refuses a build that says it is another commit', () => {
+    const run = build('1.0.0', { env: { VERSION_TXT: 'b'.repeat(40) } });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/the build says it is "b{40} mainnet"/);
+    expect(signed()).toBe(false);
+  });
+
+  it('refuses a tag that is not on origin/main', () => {
+    writeFileSync(
+      join(work, 'package.json'),
+      JSON.stringify({ name: 'mvxsafe', version: '1.0.1' }, null, 2) + '\n'
+    );
+    git('commit', '-q', '-am', 'v1.0.1, never pushed');
+    git('tag', 'v1.0.1');
+    const run = build('1.0.1');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/v1\.0\.1 \(\w{7}\) is not on origin\/main/);
+  });
+
+  it('refuses a tag whose package.json holds another version', () => {
+    git('tag', 'v1.0.2');
+    const run = build('1.0.2');
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/holds version 1\.0\.0 in its package\.json/);
+  });
+
+  it('refuses to write the release inside the repository', () => {
+    const run = build('1.0.0', { out: join(work, 'release') });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/write the release outside the repository/);
+    expect(existsSync(join(work, 'release'))).toBe(false);
   });
 });

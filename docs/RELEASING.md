@@ -7,9 +7,14 @@ sha256, and the manifest's Ed25519 signature (`release.json.sig`). The public ha
 
 Nobody installs mvxsafe: visitors load it from https://mvxsafe.io. So the release is a promise anyone
 can check: `node scripts/release/verify.mjs` asks the site for every file the release lists and compares
-them byte for byte. It needs Node 22 and a clone, nothing installed.
+them byte for byte, then asks for each page a visitor opens (`/`, a safe's page, `/guide`, `/create`,
+`/unlock`), which must be the released `index.html` too. It needs Node 22 and a clone, nothing installed.
 
-The tool is `scripts/release/release.mjs`. It runs on a maintainer's own computer, never in CI.
+The tool is `scripts/release/release.mjs`. It runs on a maintainer's own computer, never in CI, from a
+clean checkout of `main` at the tag. It opens the release key, so it refuses to go on when
+`scripts/release/` or `package.json` is not as the tag holds it, before the build and again after it (the
+build's dependencies run as you). Code that is already changed when it starts can skip that check, so
+never run the tool from a branch, or from a checkout you have not read.
 
 ## The release key
 
@@ -29,6 +34,9 @@ SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 170
   public half shows only once the passphrase opens it, so the check that it is the tag's key runs after
   the build, before anything is signed.
 - Type the passphrase yourself, at every release.
+- What it signs is the line `mvxsafe release v1` and a newline, then the bytes of `release.json`. The key
+  also signs foxleague-agent's updates; with that line, a signature made for one can never pass as the
+  other's, whatever either program's parser accepts.
 
 `node scripts/release/release.mjs keygen` makes a new key, for a rotation or a fork: at least 16
 characters of passphrase, the private half sealed with AES-256-GCM under a key that scrypt derives from
@@ -69,12 +77,14 @@ Every deploy to mainnet after that should be a release too: a site that no relea
 | A version that is not plain `major.minor.patch` | Releases are compared as three numbers. |
 | A tag that does not exist, is not on `origin/main`, or whose `package.json` holds another version | The release is the tag, as `main` holds it. |
 | A tag without `release-key.pub` | Nobody could check that release. |
+| A release tool (`scripts/release/`, `package.json`) that is not as the tag holds it, before the build or after it | The tool opens the key that also signs foxleague-agent's updates. |
 | A key other than the one the tag holds | The signature would not verify for anyone. |
 | A passphrase that does not open the key file, and `keygen --no-passphrase` for a real key | A copied key file must cost work per guess. |
 | A build whose `version.txt` is not the tag's commit and `mainnet` | It would not be the site the tag describes. |
 | Output inside the repository | `deploy.sh` refuses a tree with stray files. |
 | Notes that are empty or longer than 1,500 characters | They are read by the people who use the site. |
 | A manifest with an unknown field, a path that is not plain, or no `index.html` or `version.txt` | A visitor's check must mean one thing only. |
+| (`verify.mjs`) A page a visitor opens that is not the released `index.html` | Visitors open `/` and the app's pages, not `/index.html`. |
 
 ## What a release does not cover
 

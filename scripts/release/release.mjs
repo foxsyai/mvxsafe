@@ -155,6 +155,30 @@ const checkTag = (version) => {
   return { tag, commit, keyPem, time };
 };
 
+/**
+ * The release tool itself must be the one the tag holds: it opens the release key, which also signs
+ * foxleague-agent's updates (review of PR #34). Checked before anything else, against a branch or a dirty tree
+ * left checked out by mistake, and again after the build, whose dependencies run as the same user and could
+ * rewrite the tool for the next release. Code that is already rewritten when it starts can skip this check
+ * too: run the tool from a clean checkout of main (docs/RELEASING.md).
+ */
+const TOOL_PATHS = ['scripts/release', 'package.json'];
+const checkTool = (tag, when) => {
+  const stray = git(['status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--', ...TOOL_PATHS]);
+  let differs = Boolean(stray);
+  try {
+    git(['diff', '--quiet', tag, '--', ...TOOL_PATHS]);
+  } catch {
+    differs = true;
+  }
+  if (differs) {
+    throw new Error(
+      `${when}, the release tool (${TOOL_PATHS.join(', ')}) is not as ${tag} holds it: ` +
+        'run it from a clean checkout of main at that tag'
+    );
+  }
+};
+
 /** Builds the mainnet site of `commit` in a fresh checkout and returns the folder of the build. */
 const buildSite = (commit, work) => {
   const tree = join(work, 'tree');
@@ -198,6 +222,7 @@ const build = async (version, options) => {
   if (notes.length > MAX_NOTES_CHARS) throw new Error(`the release notes are longer than ${MAX_NOTES_CHARS} characters`);
 
   const { tag, commit, keyPem, time } = checkTag(version);
+  checkTool(tag, 'before the build');
   const keyFile = resolve(options.key ?? DEFAULT_KEY_FILE);
   const keyText = readFileSync(keyFile, 'utf8');
   // Checked before the build, from the public half; the passphrase is asked
@@ -259,6 +284,7 @@ const build = async (version, options) => {
     };
     const bytes = manifestBytes(manifest);
     parseManifest(bytes);
+    checkTool(tag, 'after the build');
     const locked = isSealedKey(keyText) || isEncryptedPkcs8(keyText);
     const passphrase = locked ? await askHidden('The release key passphrase: ') : undefined;
     let privateKey;

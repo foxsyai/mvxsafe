@@ -320,16 +320,22 @@ const ed25519Public = (pem) => {
   return key;
 };
 
-/** The signature of the manifest's bytes, in base64. */
-export const signManifest = (bytes, privateKey, passphrase) =>
-  cryptoSign(null, Buffer.from(bytes), ed25519Private(privateKey, passphrase)).toString('base64');
+// What a signature covers: this line, then the manifest's bytes. The release key also signs foxleague-agent's
+// updates (one key for FOXSY, 6 Dec 2026); with the line, a signature made for one can never pass as the
+// other's, whatever either parser accepts (review of PR #34).
+export const SIGNED_CONTEXT = 'mvxsafe release v1\n';
+const signedBytes = (bytes) => Buffer.concat([Buffer.from(SIGNED_CONTEXT, 'utf8'), Buffer.from(bytes)]);
 
-/** True only for an Ed25519 signature of exactly these bytes by this key. */
+/** The signature of SIGNED_CONTEXT and the manifest's bytes, in base64. */
+export const signManifest = (bytes, privateKey, passphrase) =>
+  cryptoSign(null, signedBytes(bytes), ed25519Private(privateKey, passphrase)).toString('base64');
+
+/** True only for an Ed25519 signature of SIGNED_CONTEXT and exactly these bytes by this key. */
 export const verifyManifest = (bytes, signature, publicPem) => {
   try {
     const text = String(signature).trim();
     if (!/^[A-Za-z0-9+/]{86}==$/.test(text)) return false;
-    return cryptoVerify(null, Buffer.from(bytes), ed25519Public(publicPem), Buffer.from(text, 'base64'));
+    return cryptoVerify(null, signedBytes(bytes), ed25519Public(publicPem), Buffer.from(text, 'base64'));
   } catch {
     return false;
   }
@@ -343,6 +349,18 @@ export const keyFingerprint = (publicPem) => {
 };
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * The pages a visitor opens, one per route of the app (src/localConstants/routes): the server answers each with
+ * index.html. A safe's page is asked with the zero address; any address takes the same path on the server.
+ */
+export const ENTRY_PAGES = Object.freeze([
+  '/',
+  '/safe/erd1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq6gq4hu',
+  '/guide',
+  '/create',
+  '/unlock'
+]);
 
 /** Every file under `dir`, by its path with forward slashes, sorted, with its sha256. */
 export const hashTree = (dir) => {
@@ -376,23 +394,28 @@ export const hashTree = (dir) => {
 export const compareSite = async (manifest, fetcher, site = manifest.site) => {
   const base = new URL(site);
   const problems = [];
-  for (const [path, expected] of Object.entries(manifest.files)) {
+  const check = async (path, expected, what = `${expected.slice(0, 12)}…`) => {
     const url = new URL(path, base);
     if (url.origin !== base.origin) {
       problems.push({ path, why: 'would be read from another host' });
-      continue;
+      return;
     }
     try {
       const response = await fetcher(url.href, { redirect: 'manual', cache: 'no-store' });
       if (response.status !== 200) {
         problems.push({ path, why: `answered ${response.status}` });
-        continue;
+        return;
       }
       const got = sha256(Buffer.from(await response.arrayBuffer()));
-      if (got !== expected) problems.push({ path, why: `is ${got.slice(0, 12)}…, not ${expected.slice(0, 12)}…` });
+      if (got !== expected) problems.push({ path, why: `is ${got.slice(0, 12)}…, not ${what}` });
     } catch (error) {
       problems.push({ path, why: `could not be read: ${error?.message ?? error}` });
     }
-  }
+  };
+  for (const [path, expected] of Object.entries(manifest.files)) await check(path, expected);
+  // Visitors open the pages, not /index.html: the server answers each with its own rules (index, try_files),
+  // so each must be the released index.html too (review of PR #34).
+  const entry = manifest.files['index.html'];
+  for (const page of ENTRY_PAGES) await check(page, entry, `the released index.html (${entry.slice(0, 12)}…)`);
   return problems;
 };

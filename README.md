@@ -46,8 +46,9 @@ node scripts/release/verify.mjs
 ```
 
 It checks the signature of the newest release with the key in `release-key.pub`, then asks
-https://mvxsafe.io for every file of that release and compares each one, byte for byte. It ends with
-`OK` only if the site serves exactly what was signed. The key's fingerprint, which the script prints, is
+https://mvxsafe.io for every file of that release and compares each one, byte for byte, and for each page
+a visitor opens, which must be the released `index.html`. It ends with `OK` only if the site serves
+exactly what was signed. The key's fingerprint, which the script prints, is
 
 ```
 SHA256:7495 86b5 53e1 20e4 b277 c639 fb86 0c62 688a e559 d5fb 9141 d68a 4816 1707 d05e
