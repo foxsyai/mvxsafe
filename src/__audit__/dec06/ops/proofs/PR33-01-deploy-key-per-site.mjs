@@ -16,7 +16,8 @@
 //      mvxsafe.io);
 //   5. control, mainnet: ships with mainnet's key;
 //   6. control, devnet: ships with devnet's key;
-//   7. control, mainnet with no variable: ships with the key in ~/.ssh.
+//   7. mainnet, its variable unset, devnet's set: ships with the key in
+//      ~/.ssh, never devnet's (the mirror of case 4).
 //
 // Cases 3, 4 and 7 run with a HOME of their own, whose .ssh holds only
 // mvxsafe_deploy_mainnet; corepack keeps its own cache, so pnpm is not fetched
@@ -101,9 +102,9 @@ const cases = [
     good: (r) => shippedWith(r, devKey)
   },
   {
-    name: 'control: mainnet with no variable ships with the key in ~/.ssh',
+    name: "mainnet, its variable unset, devnet's set: the key in ~/.ssh",
     network: 'mainnet',
-    env: { ...ownHome, DEPLOY_KEY_MAINNET: '', DEPLOY_KEY_DEVNET: '' },
+    env: { ...ownHome, DEPLOY_KEY_MAINNET: '', DEPLOY_KEY_DEVNET: devKey },
     good: (r) => shippedWith(r, homeKey)
   }
 ];
