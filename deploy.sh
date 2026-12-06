@@ -4,15 +4,18 @@
 #   ./deploy.sh            # mainnet build  -> https://mvxsafe.io
 #   ./deploy.sh devnet     # devnet build   -> https://devnet.mvxsafe.io
 #
-# The droplet serves nine other sites from the same nginx. This script only
-# writes /var/www/mvxsafe.io and never touches the nginx config; that file is
-# /etc/nginx/sites-available/mvxsafe.io and a copy of the whole tree from before
-# this site existed is at /root/nginx-backup-20261006.tgz.
+# The droplet serves nine other sites from the same nginx. Since 6 Dec 2026
+# mvxsafe has its own account there, `mvxsafe`, which can do one thing: receive
+# an rsync into one folder (ops audit FIN-OPS-01). Its two keys are each bound
+# by `restrict,command="rrsync <folder>"` to one site: mvxsafe.io is
+# /srv/mvxsafe/mvxsafe.io, devnet.mvxsafe.io is /srv/mvxsafe/devnet.mvxsafe.io.
+# /srv/mvxsafe is root's, so the shared `web` account, which other sites' deploys
+# use, can neither write nor swap them. This script never touches the nginx
+# config, /etc/nginx/sites-available/mvxsafe.io (and devnet.mvxsafe.io).
 set -euo pipefail
 
 NETWORK="${1:-mainnet}"
-REMOTE="web@134.209.228.52"
-REMOTE_DIR="/var/www/mvxsafe.io"
+REMOTE="mvxsafe@134.209.228.52"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$NETWORK" in
@@ -90,8 +93,8 @@ grep -q 'Minified React error' build/assets/index-*.js ||
 # devnet goes to its own host, which exists so the whole cycle can be tried with
 # play money; testnet is built but not published anywhere.
 case "$NETWORK" in
-  mainnet) DIR="$REMOTE_DIR"; URL="https://mvxsafe.io/" ;;
-  devnet)  DIR="/var/www/devnet.mvxsafe.io"; URL="https://devnet.mvxsafe.io/" ;;
+  mainnet) URL="https://mvxsafe.io/" ;;
+  devnet)  URL="https://devnet.mvxsafe.io/" ;;
   *)
     echo
     echo "Built for $NETWORK. There is no host for it: the build is in ./build."
@@ -99,12 +102,19 @@ case "$NETWORK" in
     ;;
 esac
 
-echo "Shipping to $REMOTE:$DIR ..."
+# The key for this site only: the server binds it to the site's folder, so the
+# destination below is that folder's root, whatever path is given.
+KEY="${DEPLOY_KEY:-$HOME/.ssh/mvxsafe_deploy_$NETWORK}"
+[ -r "$KEY" ] || { echo "REFUSING: no deploy key at $KEY (DEPLOY_KEY=<file> names another)."; exit 1; }
+export RSYNC_RSH="ssh -o IdentitiesOnly=yes -o BatchMode=yes -i $KEY"
+
+echo "Shipping to $URL as $REMOTE ..."
 # Every file lands under a temporary name and all are switched in together at
 # the end, the old ones deleted after: a plain --delete removed the old bundle
 # while the old index.html still named it, a blank page for whoever loaded the
-# site during the upload (OPX-03).
-rsync -a --delete --delay-updates --delete-delay build/ "$REMOTE:$DIR/"
+# site during the upload (OPX-03). Modes are set here, not taken from this
+# machine's umask.
+rsync -a --delete --delay-updates --delete-delay --chmod=D755,F644 build/ "$REMOTE:"
 
 code=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
 echo "$URL -> HTTP $code"
