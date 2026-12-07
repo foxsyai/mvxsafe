@@ -88,7 +88,7 @@ jobs:
       # what steers Claude Code and the programs that run the review is taken from main in the steps after this
       # one, the workspace gate lets the reviewer only read files and run the exact gh shapes and the verdict
       # script, and the checkout keeps no credentials.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
           fetch-depth: 0
@@ -525,7 +525,7 @@ jobs:
     steps:
       - name: The App's token, for commit statuses only (this job only, never where the review ran)
         id: app
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.CHECKS_APP_ID }}
           private-key: ${{ secrets.CHECKS_APP_PRIVATE_KEY }}
