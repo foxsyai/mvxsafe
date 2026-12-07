@@ -352,3 +352,35 @@ describe('INSTALL-21: code cannot hide as a binary file in the diff the reviewer
     expect(diff).toContain('Binary files');
   });
 });
+
+describe('a pull request from a fork is reviewed', () => {
+  // The checkout has no name: it is the step that fetches the merge ref.
+  const checkout = () => {
+    const start = workflow.lastIndexOf(
+      '      - uses: actions/checkout@',
+      workflow.indexOf('ref: refs/pull/')
+    );
+    const next = workflow.indexOf('\n      - ', start + 1);
+    return { start, text: workflow.slice(start, next) };
+  };
+
+  it("lets actions/checkout fetch a fork's code, and keeps no credentials", () => {
+    const { start, text } = checkout();
+    expect(start).toBeGreaterThan(-1);
+    expect(text).toContain('ref: refs/pull/');
+    expect(text).toMatch(/^ +allow-unsafe-pr-checkout: true$/m);
+    expect(text).toMatch(/^ +persist-credentials: false$/m);
+  });
+
+  it('checks the code out only after the merge-check label is confirmed', () => {
+    const label = workflow.indexOf(
+      '      - name: Only a merge candidate is reviewed\n'
+    );
+    expect(label).toBeGreaterThan(-1);
+    expect(label).toBeLessThan(checkout().start);
+  });
+
+  it('checks out in one step only', () => {
+    expect(workflow.match(/^ +- uses: actions\/checkout@/gm)).toHaveLength(1);
+  });
+});
