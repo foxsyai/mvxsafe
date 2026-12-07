@@ -53,7 +53,8 @@ already there.
    `git push origin vX.Y.Z`. A tag is never moved or deleted afterwards.
 4. **The notes.** Write a file, for example `notes.txt`, that says in plain words what is new: at most
    1,500 characters, for the people who use the site, not for developers.
-5. **Build and sign.** `node scripts/release/release.mjs build X.Y.Z --notes notes.txt`. It builds the
+5. **Build and sign.** With Node.js 22, the version CI tests on: `node --version` says v22. Then
+   `node scripts/release/release.mjs build X.Y.Z --notes notes.txt`. It builds the
    tag's mainnet site in a fresh checkout (`pnpm install --frozen-lockfile`, `pnpm build-mainnet`),
    writes the manifest, and only then asks for the passphrase and signs: the passphrase is not in memory
    while the build runs. It checks that the key is the one the tag holds before it signs (before the

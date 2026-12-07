@@ -64,13 +64,15 @@ jobs:
           fi
 
       # Every action by commit, never by a tag that can be moved (ops audit
-      # OPX-04, 21 Oct 2026). This is the commit v4 named that day.
+      # OPX-04, 21 Oct 2026), with its version after it; each runs on Node.js 24
+      # (src/tests/actionsRuntime.test.ts). mvxsafe itself is tested on Node.js 22,
+      # the version that builds the signed releases (docs/RELEASING.md).
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # No high advisory with a fix in what ships; pnpm-workspace.yaml lists
