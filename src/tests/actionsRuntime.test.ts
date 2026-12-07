@@ -105,3 +105,25 @@ describe('CI tests mvxsafe on the Node.js that builds the releases', () => {
     expect(versions.filter((v) => !v.endsWith('node-version: 22'))).toEqual([]);
   });
 });
+
+// create-github-app-token v3 deprecates `app-id` ("Use 'client-id' instead"),
+// with a warning on every run, first seen on PR #45 on 7 Dec 2026.
+describe("the checks App's token is asked for by client ID", () => {
+  it('passes client-id from CHECKS_APP_CLIENT_ID and never app-id', () => {
+    const steps = files.flatMap((file) => {
+      const lines = text(file).split('\n');
+      return lines.flatMap((l, i) =>
+        /uses:\s*actions\/create-github-app-token@/.test(l)
+          ? [`${file}: ${lines.slice(i, i + 8).join('\n')}`]
+          : []
+      );
+    });
+    expect(steps.length).toBe(2);
+    steps.forEach((s) => {
+      expect(s).toMatch(
+        /^\s+client-id: \$\{\{ vars\.CHECKS_APP_CLIENT_ID \}\}$/m
+      );
+      expect(s).not.toMatch(/^\s+app-id:/m);
+    });
+  });
+});

@@ -32,8 +32,8 @@
 # Setup (once, by a repo admin): gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo foxsyai/mvxsafe
 # (the token from `claude setup-token`, billed to the Claude subscription), or ANTHROPIC_API_KEY (API billing).
 # Optional backup, used only when the main credential reaches no model: CLAUDE_CODE_OAUTH_TOKEN_BACKUP, from a
-# second account. The checks App: variable CHECKS_APP_ID and, in the environment "checks" (main only), secret
-# CHECKS_APP_PRIVATE_KEY.
+# second account. The checks App: variable CHECKS_APP_CLIENT_ID (the App's client ID, public; create-github-app-token
+# v3 deprecates the App ID) and, in the environment "checks" (main only), secret CHECKS_APP_PRIVATE_KEY.
 name: claude-review
 
 on:
@@ -527,7 +527,7 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.CHECKS_APP_ID }}
+          client-id: ${{ vars.CHECKS_APP_CLIENT_ID }}
           private-key: ${{ secrets.CHECKS_APP_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
           permission-statuses: write
