@@ -109,19 +109,31 @@ jobs:
 
       # A pull request that changes the CI or the review itself (.github/, scripts/ci/) is not judged by them: CI
       # runs the pull request's own copy of ci.yml, so its result would be the author's. Nor is one that changes
-      # what steers the reviewer (CLAUDE.md, AGENTS.md, .claude/, .mcp.json and the rest that the next step and the
-      # review action take from main): it would be judged by the reviewer it replaces, and once merged its
-      # instructions, hooks or servers run in every later review, next to the review token (FIN-OPS-03, audit of
-      # 5 Dec 2026). Such a change fails here and the maintainer checks it by hand (and merges it with the admin
-      # bypass when it is sound).
+      # what steers the reviewer: the files the next step removes or takes from main (CLAUDE.md, CLAUDE.local.md,
+      # AGENTS.md, .claude/, .claude-plugin/ and .mcp.json at any depth; bunfig.toml, .bunfig.toml, .npmrc, .env and
+      # every .env.* but .env.example at the root), and .claude.json and .ripgreprc at the root. It would be judged
+      # by the reviewer it replaces, and once merged its instructions, hooks or servers run in every later review,
+      # next to the review token (FIN-OPS-03, audit of 5 Dec 2026; at the clean-up's depth since 7 Dec 2026, as
+      # foxleague-agent's REV-4). A nested CLAUDE.md or AGENTS.md also steers every coding agent that works in its
+      # folder. Such a change fails here and the maintainer checks it by hand (and merges it with the admin bypass
+      # when it is sound).
       - name: A change to the CI or the review is checked by hand
         run: |
           # --no-renames: a file renamed out of these folders counts as a change to them; the pathspec, not a grep
           # of the names, so a quoted name (special characters) cannot slip past (reviews of PR #5).
+          # The names and the depth of the next step's clean-up: glob magic for any depth (a name, or a folder of
+          # that name with all inside it), icase where the clean-up matches with -iname, the root alone for what
+          # Bun and npm load. src/tests/reviewWorkflow.test.ts runs both steps and checks that they name the same
+          # files.
+          steer=()
+          for n in CLAUDE.md CLAUDE.local.md AGENTS.md; do steer+=(":(glob,icase)**/$n" ":(glob,icase)**/$n/**"); done
+          for n in .claude .claude-plugin .mcp.json; do steer+=(":(glob)**/$n" ":(glob)**/$n/**"); done
+          root=(bunfig.toml .bunfig.toml .npmrc .env ':(glob).env.*' ':(glob).env.*/**' ':(exclude).env.example' \
+            .claude.json .ripgreprc)
           changed=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD -- .github scripts/ci \
-            CLAUDE.md CLAUDE.local.md AGENTS.md .claude .claude-plugin .mcp.json .claude.json .ripgreprc)
+            "${steer[@]}" "${root[@]}")
           if [[ -n "$changed" ]]; then
-            echo "::error::This pull request changes the CI or the review, so they cannot judge it: a maintainer checks it by hand. Files: $(echo $changed)"
+            echo "::error::This pull request changes the CI, the review or what steers the reviewer, so they cannot judge it: a maintainer checks it by hand. Files: $(echo $changed)"
             exit 1
           fi
 
