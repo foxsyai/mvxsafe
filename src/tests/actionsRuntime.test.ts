@@ -89,3 +89,19 @@ describe('every action runs on Node.js 24', () => {
     );
   });
 });
+
+// mvxsafe itself is tested on the Node.js that builds the signed releases
+// (docs/RELEASING.md): Node.js 22. Node.js 20 reached its end of life in April
+// 2026, and until 7 Dec 2026 CI and the daily audit still ran on it.
+describe('CI tests mvxsafe on the Node.js that builds the releases', () => {
+  it('sets Node.js 22 in every workflow that sets one', () => {
+    const versions = files.flatMap((file) =>
+      text(file)
+        .split('\n')
+        .filter((l) => /^\s+node-version:/.test(l))
+        .map((l) => `${file}: ${l.trim()}`)
+    );
+    expect(versions.length).toBeGreaterThan(1);
+    expect(versions.filter((v) => !v.endsWith('node-version: 22'))).toEqual([]);
+  });
+});
