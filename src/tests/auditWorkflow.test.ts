@@ -8,133 +8,30 @@
 // in the workflow, checks nothing out and runs no code from the repository.
 // Each test runs the real step against a stand-in gh, or reads the workflow's
 // own text; every folder made here is removed again.
+import { stepEnv } from '__audit__/dec05/ops/lib/reviewStep';
 import {
-  chmodSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync
-} from 'node:fs';
-import { join } from 'node:path';
-import {
-  root,
-  runStep,
-  stepEnv,
-  withFolder
-} from '__audit__/dec05/ops/lib/reviewStep';
+  BOT,
+  field,
+  job as jobOf,
+  permissionsOf,
+  posts,
+  readWorkflow,
+  REPO,
+  RUN,
+  runReport
+} from './lib/scheduledWorkflow';
 
 // AUDIT_WORKFLOW=<file> runs these tests against another copy of the workflow.
-const audit = readFileSync(
-  process.env.AUDIT_WORKFLOW ?? join(root, '.github', 'workflows', 'audit.yml'),
-  'utf8'
-);
+const audit = readWorkflow('audit.yml', process.env.AUDIT_WORKFLOW);
 
 const STEP = 'Open an issue, or comment on the open one';
 const TITLE = 'The daily dependency audit fails';
-const BOT = 'github-actions[bot]';
-const REPO = 'owner/repo';
-const RUN = 'https://github.com/owner/repo/actions/runs/42';
 
-// The lines of a job, from its key up to the next job or top-level key.
-const job = (name: string): string => {
-  const lines = audit.split('\n');
-  const start = lines.indexOf(`  ${name}:`);
-  if (start < 0) {
-    throw new Error(`the workflow has no job "${name}"`);
-  }
-  const out = [lines[start]];
-  for (let i = start + 1; i < lines.length; i++) {
-    if (/^ {0,2}\S/.test(lines[i])) {
-      break;
-    }
-    out.push(lines[i]);
-  }
-  return out.join('\n');
-};
-
-// The `permissions:` block of a job, one `scope: access` per entry.
-const permissionsOf = (text: string): string[] => {
-  const lines = text.split('\n');
-  const at = lines.findIndex((l) => /^\s+permissions:\s*$/.test(l));
-  if (at < 0) {
-    return [];
-  }
-  const indent = lines[at].search(/\S/);
-  const out: string[] = [];
-  for (let i = at + 1; i < lines.length; i++) {
-    if (lines[i].trim() && lines[i].search(/\S/) <= indent) {
-      break;
-    }
-    if (lines[i].trim() && !lines[i].trim().startsWith('#')) {
-      out.push(lines[i].trim());
-    }
-  }
-  return out;
-};
-
-// A stand-in gh: it keeps the arguments of every call (one file per call, each
-// argument ended by a NUL), answers the issue list from issues.json through jq
-// as `gh api --jq` does, and answers a POST with {} (or refuses it when told to).
-const STAND_IN = `#!/usr/bin/env bash
-shopt -s nullglob
-calls=("$CALLS"/*)
-printf '%s\\0' "$@" > "$CALLS/$(printf %03d \${#calls[@]})"
-if [[ " $* " == *" -X POST "* ]]; then
-  [[ -n "$REFUSE" ]] && { echo 'HTTP 403: Resource not accessible by integration' >&2; exit 1; }
-  echo '{}'
-  exit 0
-fi
-filter=
-while (($#)); do
-  [[ $1 == --jq ]] && filter=$2
-  shift
-done
-jq -r "$filter" "$ISSUES"
-`;
-
-type Issue = {
-  number: number;
-  title: string;
-  user: { login: string };
-  pull_request?: { url: string };
-};
-
-const report = (issues: Issue[], extra: Record<string, string> = {}) =>
-  withFolder((dir) => {
-    mkdirSync(join(dir, 'bin'));
-    writeFileSync(join(dir, 'bin', 'gh'), STAND_IN);
-    chmodSync(join(dir, 'bin', 'gh'), 0o755);
-    writeFileSync(join(dir, 'issues.json'), JSON.stringify(issues));
-    mkdirSync(join(dir, 'calls'));
-    const run = runStep(
-      STEP,
-      dir,
-      {
-        PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
-        CALLS: join(dir, 'calls'),
-        ISSUES: join(dir, 'issues.json'),
-        GH_TOKEN: 'the-run-token',
-        GH_REPO: REPO,
-        RUN_URL: RUN,
-        ...extra
-      },
-      audit
-    );
-    const calls = readdirSync(join(dir, 'calls'))
-      .sort()
-      .map((f) =>
-        readFileSync(join(dir, 'calls', f), 'utf8')
-          .split('\0')
-          .slice(0, -1)
-      );
-    return { ...run, calls };
-  });
-
-const field = (call: string[], name: string) =>
-  call.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
-
-const posts = (calls: string[][]) =>
-  calls.filter((c) => c.join(' ').includes('-X POST'));
+const job = (name: string) => jobOf(audit, name);
+const report = (
+  issues: Parameters<typeof runReport>[2],
+  env: Record<string, string> = {}
+) => runReport(audit, STEP, issues, env);
 
 describe('when the dependency audit fails, an issue says so', () => {
   it('opens an issue that links to the failed run when none is open', () => {

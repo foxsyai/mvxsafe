@@ -70,6 +70,11 @@ already there.
 Every deploy to mainnet after that should be a release too: a site that no release matches makes
 `verify.mjs` fail for every visitor who runs it.
 
+The release watch (`.github/workflows/release-watch.yml`) runs that check every day at 06:41 UTC. It
+also checks the redirects and the certificates, and opens an issue when something fails. So a deploy
+without a release shows up the next morning: publish on the day of the deploy, before 06:41 UTC, or
+close the issue once the release is out.
+
 ## What the tools refuse, and why
 
 | It refuses | Because |
