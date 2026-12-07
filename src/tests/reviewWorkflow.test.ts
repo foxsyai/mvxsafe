@@ -384,3 +384,72 @@ describe('a pull request from a fork is reviewed', () => {
     expect(workflow.match(/^ +- uses: actions\/checkout@/gm)).toHaveLength(1);
   });
 });
+
+describe('the hand check covers what the clean-up takes from main, at its depth', () => {
+  const HAND_CHECK = 'A change to the CI or the review is checked by hand';
+  const CLEAN_UP = 'Claude Code configuration from main';
+  const TEXT = 'written by the pull request\n';
+
+  // Both steps on one merge: is the path sent to a hand check, and does the
+  // clean-up remove it or put main's copy in its place?
+  const judge = (path: string) =>
+    withMerge({ [path]: TEXT }, (dir) => {
+      const flagged = runStep(HAND_CHECK, dir).status === 1;
+      expect(runStep(CLEAN_UP, dir).status).toBe(0);
+      const file = join(dir, path);
+      const kept = existsSync(file) && readFileSync(file, 'utf8') === TEXT;
+      return { flagged, steered: !kept };
+    });
+
+  it.each([
+    'CLAUDE.md',
+    'AGENTS.md',
+    'CLAUDE.local.md',
+    'src/CLAUDE.md',
+    'docs/deep/AGENTS.md',
+    'src/claude.md',
+    'Docs/Agents.MD',
+    'src/components/claude.local.md',
+    '.claude/settings.json',
+    'src/.claude/settings.json',
+    '.claude-plugin/plugin.json',
+    'tools/.claude-plugin/hooks/hooks.json',
+    '.mcp.json',
+    'scripts/.mcp.json',
+    'bunfig.toml',
+    '.bunfig.toml',
+    '.npmrc',
+    '.env',
+    '.env.local',
+    '.env.production'
+  ])('sends %s to a hand check, as the clean-up takes it from main', (path) => {
+    expect({ path, ...judge(path) }).toEqual({
+      path,
+      flagged: true,
+      steered: true
+    });
+  });
+
+  it.each([
+    '.env.example',
+    'src/.env',
+    'src/bunfig.toml',
+    'src/.npmrc',
+    'docs/claude-notes.md',
+    'src/.Claude/settings.json',
+    'src/multisig/actions.ts'
+  ])('leaves %s to the review, as the clean-up leaves it (control)', (path) => {
+    expect({ path, ...judge(path) }).toEqual({
+      path,
+      flagged: false,
+      steered: false
+    });
+  });
+
+  it.each(['.claude.json', '.ripgreprc'])(
+    'still sends %s at the root to a hand check',
+    (path) => {
+      expect(judge(path).flagged).toBe(true);
+    }
+  );
+});

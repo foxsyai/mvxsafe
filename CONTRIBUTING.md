@@ -60,7 +60,8 @@ maintainer adds the label `merge-check`. That starts two checks, which must both
 
 A maintainer then reads it and merges. After a new commit, the label is removed and added again, since
 GitHub starts the checks only when a label is added. A change to `.github/` or `scripts/ci/`, or to what
-steers the AI reviewer (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json` and the like), is checked by hand.
+steers the AI reviewer (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json` and the like in any folder;
+`.npmrc`, `bunfig.toml` and `.env` files at the root), is checked by hand.
 
 ## Licence
 
