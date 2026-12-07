@@ -2,11 +2,14 @@
 # ships has a high advisory, but an advisory published between two pull requests turned that gate red on
 # 1 Dec 2026 and nothing said so: the next outside pull request's CI would have failed for a reason not its own,
 # and deploy.sh would have refused an urgent fix. This asks the same question of main every day. A failed
-# scheduled run shows red on the Actions page and GitHub mails it to whoever last changed the schedule below.
-# GitHub pauses schedules in a public repository after 60 days without activity; it says so on that page.
+# run shows red on the Actions page, and GitHub mails a scheduled one only to whoever last changed the schedule
+# below, so the job `report` also opens an issue (since 7 Dec 2026), which reaches everyone watching the
+# repository. GitHub pauses schedules in a public repository after 60 days without activity; it says so on the
+# Actions page.
 #
-# Read-only: `pnpm audit` reads the lockfile, so nothing is installed and no package script runs. No secret, no
-# write permission, every action by commit (the ones ci.yml names).
+# The audit job only reads: `pnpm audit` reads the lockfile, so nothing is installed and no package script
+# runs. The only write permission is the report job's, to issues; that job checks nothing out and runs no
+# code from the repository. No secret, every action by commit (the ones ci.yml names).
 name: dependency audit
 
 on:
@@ -14,8 +17,7 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: dependency-audit
@@ -26,6 +28,8 @@ jobs:
     name: dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -38,3 +42,33 @@ jobs:
           node-version: 20
       # The same command and level as ci.yml and deploy.sh; pnpm-workspace.yaml lists what is overridden.
       - run: pnpm audit --prod --audit-level=high
+
+  # When the audit fails, say so in an issue: a new one, or a comment on the one this job opened before and
+  # nobody has closed yet (an issue someone else opened with the same title does not count). Close the issue
+  # once the audit passes again; the next failure opens a new one.
+  report:
+    name: open an issue when the audit fails
+    needs: audit
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='The daily dependency audit fails'
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" --jq '.[]
+            | select(.pull_request == null and .user.login == "github-actions[bot]"
+                and .title == "The daily dependency audit fails") | .number')
+          printf -v body '%s\n\n%s' "The dependency audit failed on $(date -u +%Y-%m-%d): $RUN_URL" \
+            '`pnpm audit --prod --audit-level=high` found a high advisory in what ships, or could not finish. Until that is fixed, CI fails on every pull request and deploy.sh refuses to deploy. Close this issue once the audit passes again; the next failure opens a new one.'
+          if [[ -n "$open" ]]; then
+            gh api -X POST "repos/$GH_REPO/issues/${open%%$'\n'*}/comments" -f body="$body"
+          else
+            gh api -X POST "repos/$GH_REPO/issues" -f title="$title" -f body="$body"
+          fi
