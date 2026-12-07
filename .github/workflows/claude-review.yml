@@ -25,6 +25,10 @@
 # What mvxsafe has beyond foxleague-agent stays: the hand check also covers what steers the reviewer (FIN-OPS-03),
 # the discussion is quoted behind "> " (FIN-OPS-04), the Claude Code CLI is pinned by hash and no id-token is asked.
 #
+# A pull request from a fork is reviewed since 7 Dec 2026: the checkout allows a fork's code (see that step). Until
+# then actions/checkout refused it, so no outside pull request could be reviewed; a rehearsal with a real fork
+# (PR #40) found it.
+#
 # Setup (once, by a repo admin): gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo foxsyai/mvxsafe
 # (the token from `claude setup-token`, billed to the Claude subscription), or ANTHROPIC_API_KEY (API billing).
 # Optional backup, used only when the main credential reaches no model: CLAUDE_CODE_OAUTH_TOKEN_BACKUP, from a
@@ -78,11 +82,18 @@ jobs:
 
       # The pull request merged onto main, as GitHub computes it: HEAD is that merge commit and HEAD^1 the base,
       # so a diff between them is exactly what the pull request brings. Read only, never built or run here.
+      # allow-unsafe-pr-checkout: under pull_request_target, actions/checkout refuses a fork's code unless this is
+      # set, and then no outside pull request can be reviewed (PR #40, a real fork, 7 Dec 2026). Its guard is for
+      # workflows that build or run that code next to the secrets. This job only reads it: the label comes first,
+      # what steers Claude Code and the programs that run the review is taken from main in the steps after this
+      # one, the workspace gate lets the reviewer only read files and run the exact gh shapes and the verdict
+      # script, and the checkout keeps no credentials.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
           fetch-depth: 0
           persist-credentials: false
+          allow-unsafe-pr-checkout: true
 
       # The ref is fetched as it is NOW, while the result attaches to the head of the event: a push between the
       # two would get the review of other code (review of this workflow, finding 2). The merge commit's second
