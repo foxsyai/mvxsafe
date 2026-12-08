@@ -130,11 +130,11 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                   <p className='mt-1'>
                     {amount(vesting.total, key.decimals)} {vesting.token} in
                     all;{' '}
-                    {key.miscounted
-                      ? `vested ${amount(vesting.vested, key.decimals)} on ${when(vesting.timestamp)} as mvxvest reports it`
-                      : vesting.cancelledAt === 0 && details.now !== undefined
-                        ? `vested by ${when(details.now)} ${amount(vestedAtCreation(vesting, details.now).amount, key.decimals)}`
-                        : `vested now ${amount(vesting.vested, key.decimals)}`}
+                    {vesting.cancelledAt > 0
+                      ? `vested ${amount(vesting.vested, key.decimals)}`
+                      : key.miscounted || details.now === undefined
+                        ? `vested ${amount(vesting.vested, key.decimals)} on ${when(vesting.timestamp)} as mvxvest reports it`
+                        : `vested by ${when(details.now)} ${amount(vestedAtCreation(vesting, details.now).amount, key.decimals)}`}
                     , claimed {amount(vesting.claimed, key.decimals)}
                     {vesting.cancelledAt > 0
                       ? `; already cancelled ${when(vesting.cancelledAt)}`

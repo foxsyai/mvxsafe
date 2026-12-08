@@ -204,19 +204,21 @@ const bad = (text: string, advisory = false): Check => ({
 const ok = (text: string): Check => ({ tone: 'ok', text });
 const warn = (text: string): Check => ({ tone: 'warn', text });
 
+const spanOf = (seconds: number) =>
+  seconds >= 7200
+    ? `${Math.round(seconds / 3600)} hours`
+    : `${Math.round(seconds / 60)} minute${Math.round(seconds / 60) === 1 ? '' : 's'}`;
+
 /**
  * What a card says of the clock its dates are judged on. mvxvest goes by the
  * block's time. A computer that is behind is told so and the dates are judged
  * on the network's clock (VEST-04). Clocks a day apart and a network clock
  * that could not be read are said too (review of PR #48); clocks a day apart
  * hold Sign and Carry it out. Either clock can be the wrong one: the network's
- * is the latest block as the API gives it.
+ * is the latest block as the API gives it. A card judged on the network's
+ * clock alone (a cancel) names a computer ahead of it too. It is held while
+ * that clock is unread: it has no cautious side (review of PR #50).
  */
-const spanOf = (seconds: number) =>
-  seconds >= 7200
-    ? `${Math.round(seconds / 3600)} hours`
-    : `${Math.round(seconds / 60)} minute${Math.round(seconds / 60) === 1 ? '' : 's'}`;
-
 const clockLines = (
   what: string,
   onNetwork = false
@@ -229,6 +231,15 @@ const clockLines = (
       checks: [
         bad(
           `This computer's clock and the network's differ by more than a day: ${what} cannot be said here. Check this computer's clock and set it if it is wrong, then load this page again. If it is right, the time the MultiversX API gives is off: try again later.`
+        )
+      ],
+      hold: true
+    };
+  if (doubt === 'unread' && onNetwork)
+    return {
+      checks: [
+        bad(
+          `The network's clock could not be read: ${what} cannot be said here, since it is judged on the network's clock alone. Load this page again.`
         )
       ],
       hold: true
@@ -663,6 +674,10 @@ const inspectCancel = async (
       lines
     };
     read.push(entry);
+    // The block time mvxvest gave with these figures moves the network's
+    // clock forward when it is later. It stands for it when it could not be
+    // read (review of PR #50).
+    if (vesting) noteNetworkTime(vesting.timestamp);
     if (!vesting) {
       lines.push(
         bad(
@@ -713,22 +728,19 @@ const inspectCancel = async (
   const running = read.filter(
     ({ vesting }) => vesting && vesting.cancelledAt === 0
   );
-  // The block time mvxvest gave with a vesting's figures stands for the
-  // network's clock when that could not be read (review of PR #50).
-  if (clockDoubt() === 'unread' && running.length > 0)
-    noteNetworkTime(
-      Math.max(...running.map(({ vesting }) => vesting!.timestamp))
-    );
-
   // What a cancel pays back is worked out from the schedule read, as mvxvest
   // works it out at the block that carries it out, so a date that passes
   // needs no new read (audit of 8 Dec 2026).
   const early = [...checks];
   const judge = (now: number): VestingInspection => {
     const checks: Check[] = [...early];
+    // Clocks a day apart or a network clock lost: no figure of mvxsafe's at
+    // all, only mvxvest's as it gave them (review of PR #50).
+    const clock = clockLines('what has vested', true);
+    const unsure = clock.hold && running.length > 0;
     for (const { identifier, vesting, decimals, lines, miscounted } of read) {
       checks.push(...lines);
-      if (!vesting || vesting.cancelledAt > 0 || miscounted) continue;
+      if (!vesting || vesting.cancelledAt > 0 || miscounted || unsure) continue;
       const vested = vestedAtCreation(vesting, now).amount;
       const outcome = cancelOutcome({ ...vesting, vested });
       checks.push(
@@ -737,11 +749,8 @@ const inspectCancel = async (
         )
       );
     }
-    const clock = clockLines('what has vested', true);
     if (running.length > 0) checks.push(...clock.checks);
-    const held =
-      read.some(({ miscounted }) => miscounted) ||
-      (clock.hold && running.length > 0);
+    const held = read.some(({ miscounted }) => miscounted) || unsure;
     return {
       checks,
       details: {
@@ -753,7 +762,7 @@ const inspectCancel = async (
           decimals,
           ...(miscounted ? { miscounted } : {})
         })),
-        now
+        ...(unsure ? {} : { now })
       },
       need: need || cancelGasNeed(1),
       at: judge,

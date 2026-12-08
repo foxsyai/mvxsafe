@@ -81,11 +81,18 @@ export const networkBehind = () => Math.max(0, localSeconds() - networkNow());
 
 /**
  * A block's time the network gave with another answer, such as mvxvest's
- * figures of a vesting. It stands for the network's clock only when that
- * could not be read (review of PR #50).
+ * figures of a vesting. The chain's time never goes back: a later one moves
+ * the network's clock forward (the API's latest block can lag the node that
+ * answered) and one stands for it when it could not be read. Only once a read
+ * of the clock was tried (review of PR #50).
  */
 export const noteNetworkTime = (stamp: number) => {
-  if (anchor || !failed || !Number.isSafeInteger(stamp) || stamp <= 0) return;
+  if (!Number.isSafeInteger(stamp) || stamp <= 0) return;
+  const network = networkSeconds();
+  if (
+    network !== null && !clockJumped() ? stamp <= network : !anchor && !failed
+  )
+    return;
   anchor = { stamp, steady: steady(), wall: Date.now() };
   failed = false;
 };

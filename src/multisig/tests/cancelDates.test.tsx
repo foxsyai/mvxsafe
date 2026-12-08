@@ -34,7 +34,7 @@ import '@testing-library/jest-dom';
 import { Address } from '@multiversx/sdk-core';
 import { cleanup, render, screen } from '@testing-library/react';
 import { VestingDetails } from 'components/Pending/VestingDetails';
-import { resetNetworkClock } from 'multisig/clock';
+import { readNetworkClock, resetNetworkClock } from 'multisig/clock';
 import { inspectAction } from 'multisig/inspect';
 import {
   buildProposeCancelVesting,
@@ -326,6 +326,60 @@ describe('the clock of a cancel card', () => {
     expect(lines).toContain(`6 ${TOKEN} not yet vested comes back`);
     expect(card.vesting).toMatchObject({ now: T });
     expect(card.hold).toBeUndefined();
+  });
+
+  // Re-review of PR #50.
+  it('a network clock lost after a sleep: no figure of its own, red and held', async () => {
+    mockVesting.current = soon;
+    at(T + 3 * 3600);
+    const card = await inspectAction(await cancelAction(), SAFE);
+    expect(texts(card.checks)).toContain(
+      `6 ${TOKEN} not yet vested comes back`
+    );
+    // The laptop sleeps; on waking the network's clock cannot be read.
+    at(T + 3 * 3600 + 600);
+    mockChain.stamp = 0;
+    await readNetworkClock();
+    const later = card.at!(secondOf(card.vesting));
+    expect(texts(later.checks)).not.toMatch(/has vested and stays theirs/);
+    const line = later.checks.find((check) =>
+      /could not be read/.test(check.text)
+    );
+    expect(line?.tone).toBe('bad');
+    expect(line?.text).toBe(
+      "The network's clock could not be read: what has vested cannot be said here, since it is judged on the network's clock alone. Load this page again."
+    );
+    expect(later.hold).toBe(true);
+    expect(later.vesting?.now).toBeUndefined();
+    expect(nextChangeOf(later.vesting)).toBeNull();
+    render(<VestingDetails details={later.vesting!} />);
+    expect(
+      screen.getByText(
+        new RegExp(`vested 4 on ${utcMinute(T)} as mvxvest reports it`)
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("an API whose latest block lags: mvxvest's later block time moves the clock forward", async () => {
+    mockVesting.current = {
+      ...tranches,
+      schedule: trancheSchedule([
+        { time: T - DAY, amount: 4n * UNIT },
+        { time: T - 300, amount: 3n * UNIT },
+        { time: T + 30 * DAY, amount: 3n * UNIT }
+      ]),
+      claimed: 0n,
+      vested: 7n * UNIT
+    };
+    mockChain.stamp = T - 600;
+    const card = await inspectAction(await cancelAction(), SAFE);
+    const lines = texts(card.checks);
+    expect(lines).toContain(
+      `: 7 ${TOKEN} has vested and stays theirs to claim. 3 ${TOKEN} not yet vested comes back to this safe.`
+    );
+    expect(lines).not.toMatch(/ahead of the network's/);
+    expect(card.vesting).toMatchObject({ now: T });
+    expect(secondOf(card.vesting)).toBe(T);
   });
 
   it('a batch is still judged on the later clock: too soon a tranche is the cautious side', async () => {
