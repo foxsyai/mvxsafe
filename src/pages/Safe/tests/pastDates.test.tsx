@@ -199,7 +199,7 @@ const openAt = async (seconds: number) => {
 };
 const marks = () => screen.queryAllByText(mockMark).length;
 const HELD =
-  /A tranche date has passed since this card was read, so nothing was sent/;
+  /What vests at creation has changed since this card was worked\s+out, so nothing was sent/;
 
 let quiet: jest.SpyInstance;
 beforeEach(() => {
@@ -284,6 +284,30 @@ describe('a card on the screen while a tranche date passes', () => {
     expect(mockAsked).toEqual([true]);
   });
 
+  // Review of PR #48: a card worked out again at a date is worked out by the
+  // page, outside any card's boundary. A throw there leaves that card
+  // unchecked, with Sign held and Check again offered, not the page blank.
+  it('a card whose working-out throws at its date is left unchecked, the page up', async () => {
+    const actual = jest.requireActual('multisig/inspect');
+    (inspectAction as jest.Mock).mockImplementationOnce(
+      async (...args: unknown[]) => ({
+        ...(await actual.inspectAction(...args)),
+        at: () => {
+          throw new Error('cannot work it out');
+        }
+      })
+    );
+    await openAt(BEFORE);
+    expect(button('Sign')).toBeEnabled();
+    await settle((MIDNIGHT + 2 - BEFORE) * 1000);
+    expect(screen.getAllByText(SENTENCE).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/The checks of this action could not be run/)
+    ).toBeInTheDocument();
+    expect(button('Sign')).toBeDisabled();
+    expect(screen.getByText('Check again')).toBeInTheDocument();
+  });
+
   it('a card with no date to come sets no timer and holds no press', async () => {
     await openAt(MIDNIGHT + 183 * DAY);
     // Every tranche has passed: nothing on it changes any more.
@@ -296,7 +320,9 @@ describe('a card on the screen while a tranche date passes', () => {
   });
 });
 
-describe('the reads a passing date starts', () => {
+// A date that passes changes only the clock: the card is worked out again
+// from the batch it holds, and nothing is read (VEST-03, audit of 8 Dec 2026).
+describe('a passing date reads nothing', () => {
   /**
    * Time going by a second at a time, React rendering in between as in a
    * browser: one long act() would hold every render, and with them the
@@ -312,7 +338,7 @@ describe('the reads a passing date starts', () => {
       ([data]) => data === card.data
     ).length;
 
-  it('three cards that share a date are each read once at it', async () => {
+  it('three cards that share a date are each marked at it, and none is read again', async () => {
     const cards = [7, 8, 9].map((id) => cardOf([ALICE], id));
     (readPendingActions as jest.Mock).mockReset().mockResolvedValue(cards);
     // Reads take their time, each its own, as on the network: one card's
@@ -326,11 +352,11 @@ describe('the reads a passing date starts', () => {
     await live(5000);
     expect(cards.map(readsOf)).toEqual([1, 1, 1]);
     await live((MIDNIGHT + 10 - BEFORE) * 1000);
-    expect(cards.map(readsOf)).toEqual([2, 2, 2]);
     expect(screen.getAllByText(mockMark)).toHaveLength(3);
+    expect(cards.map(readsOf)).toEqual([1, 1, 1]);
     // Nothing more until the next date, half a year off.
     await live(10 * 60 * 1000);
-    expect(cards.map(readsOf)).toEqual([2, 2, 2]);
+    expect(cards.map(readsOf)).toEqual([1, 1, 1]);
   });
 
   it('a stepped curve of one second, built by hand, is not read again and again', async () => {
@@ -385,8 +411,9 @@ describe('the reads a passing date starts', () => {
     expect(await zeroWaits(60 * 1000)).toBeLessThan(5);
   });
 
-  // The same loop, while a read for a date took more than a minute.
-  it('a read for a date that takes minutes is tried again once a minute, not at once', async () => {
+  // A network that stops answering cannot hold the card back at a date, nor
+  // start a loop of timers: there is no read to wait for.
+  it('a network that stops answering changes nothing at a date', async () => {
     const card = cardOf([ALICE]);
     (readPendingActions as jest.Mock).mockReset().mockResolvedValue([card]);
     await openAt(BEFORE);
@@ -394,10 +421,13 @@ describe('the reads a passing date starts', () => {
     // From here on mvxvest does not answer.
     mockFactsRead.next = () => new Promise(() => undefined);
     await live((MIDNIGHT + 5 - BEFORE) * 1000);
-    // The read for the date has started and hangs.
-    expect(readsOf(card)).toBe(2);
+    expect(marks()).toBe(1);
+    expect(readsOf(card)).toBe(1);
     expect(await zeroWaits(3 * 60 * 1000)).toBeLessThan(5);
-    // Still one read under way, not a second on top of it.
-    expect(readsOf(card)).toBe(2);
+    expect(readsOf(card)).toBe(1);
+    // And the press goes through on the card worked out at the date.
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(signAction).toHaveBeenCalledTimes(1);
   });
 });

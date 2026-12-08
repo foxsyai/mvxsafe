@@ -145,6 +145,8 @@ export declare const vestedAtCreation: (
   entry: NewVesting,
   now: number
 ) => AtCreation;
+/** A second as a minute in UTC; one past any calendar date is said as a number. */
+export declare const utcMinute: (seconds: number | bigint) => string;
 export declare const nextVestingChange: (
   entries: NewVesting[],
   after: number

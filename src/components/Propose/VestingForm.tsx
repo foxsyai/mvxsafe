@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Info, Tip } from 'components/Info';
 import { VestingDetails } from 'components/Pending/VestingDetails';
 import { proposeVestings } from 'multisig/actions';
+import { clockDoubt, nowSeconds } from 'multisig/clock';
 import { formatUnits } from 'multisig/describe';
 import { feeOf } from 'multisig/gas';
 import { forget } from 'multisig/network';
@@ -53,6 +54,12 @@ import {
 /** Said when a tranche date passes between what the form showed and Propose. */
 const DATE_PASSED =
   'A tranche date has passed since this was shown. Check what vests at creation, then propose again.';
+// What vests at creation cannot be said on clocks a day apart (review of PR
+// #48): nothing is proposed on them.
+const CLOCKS_APART =
+  "This computer's clock and the network's differ by more than a day, so what vests at creation cannot be said. Set this computer's clock, then load this page again.";
+const CLOCK_UNREAD =
+  "The network's clock could not be read: the dates here are judged on this computer's clock alone.";
 
 const PLACEHOLDER = [
   'erd1..., 2027-05-01, 250000',
@@ -156,12 +163,15 @@ export const VestingForm = ({
 
   if (!pin) return null;
 
-  const now = Math.floor(Date.now() / 1000);
+  const now = nowSeconds();
   const pastKey = pastKeyOf(entries, now, tokenId);
   const pastConfirmed = pastKey !== '' && pastTicked === pastKey;
   const factsNow = facts ? { ...facts, payableContracts } : null;
+  const doubt = clockDoubt();
+  const clockProblem = doubt === 'apart' ? CLOCKS_APART : '';
   const problem =
     parsed.problem ||
+    clockProblem ||
     (factsNow && entries.length > 0
       ? vestingProblem({
           pin,
@@ -230,9 +240,7 @@ export const VestingForm = ({
     try {
       // A tranche date passed since the form showed what vests at creation:
       // the tick was for fewer tranches, so it is asked for again.
-      if (
-        pastKeyOf(entries, Math.floor(Date.now() / 1000), tokenId) !== pastKey
-      ) {
+      if (pastKeyOf(entries, nowSeconds(), tokenId) !== pastKey) {
         setPastTicked('');
         throw new Error(DATE_PASSED);
       }
@@ -248,10 +256,14 @@ export const VestingForm = ({
       const before = vestingPayment(entries, facts);
       const after = vestingPayment(entries, now);
       setFacts(now);
+      // That read asked the network's clock too: clocks found a day apart
+      // only now refuse the batch as the drawn form would (re-review of PR
+      // #48).
+      if (clockDoubt() === 'apart') throw new Error(CLOCKS_APART);
       // And after that read: it takes seconds, and a date can pass during it.
-      if (
-        pastKeyOf(entries, Math.floor(Date.now() / 1000), tokenId) !== pastKey
-      ) {
+      // The builder is given the same second, so it judges what was checked.
+      const builtAt = nowSeconds();
+      if (pastKeyOf(entries, builtAt, tokenId) !== pastKey) {
         setPastTicked('');
         throw new Error(DATE_PASSED);
       }
@@ -274,7 +286,10 @@ export const VestingForm = ({
         decimals,
         // What was ticked, not a yes: the builder refuses the batch if what is
         // in the past when it builds is anything else (PTD-05).
-        pastTicked
+        pastTicked,
+        // On the clock the form judged it by: the network's when this
+        // computer's is behind (VEST-04).
+        now: builtAt
       });
       sent = true;
       // Proposed: the same batch is not one press away from a duplicate.
@@ -509,6 +524,9 @@ export const VestingForm = ({
         <CheckLine key={note.text} check={note} />
       ))}
       {problem && <CheckLine check={{ tone: 'bad', text: problem }} />}
+      {doubt === 'unread' && facts && (
+        <CheckLine check={{ tone: 'warn', text: CLOCK_UNREAD }} />
+      )}
       {error && <p className='mt-3 text-xs text-[#F87171]'>{error}</p>}
 
       <div className='mt-4'>
