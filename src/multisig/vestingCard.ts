@@ -737,7 +737,20 @@ const inspectCancel = async (
     // Clocks a day apart or a network clock lost: no figure of mvxsafe's at
     // all, only mvxvest's as it gave them (review of PR #50).
     const clock = clockLines('what has vested', true);
-    const unsure = clock.hold && running.length > 0;
+    // mvxvest has already answered for a later second than this one: what
+    // has vested at it is not what the chain would count (review of PR #50).
+    const latest = Math.max(
+      0,
+      ...running.map(({ vesting }) => vesting!.timestamp)
+    );
+    const beforeFigures = running.length > 0 && now < latest;
+    if (beforeFigures && !clock.hold)
+      clock.checks.unshift(
+        bad(
+          `mvxvest gave these figures for ${when(latest)}, later than the second this card would be worked out on (${when(now)}): what has vested cannot be said here. Load this page again.`
+        )
+      );
+    const unsure = (clock.hold || beforeFigures) && running.length > 0;
     for (const { identifier, vesting, decimals, lines, miscounted } of read) {
       checks.push(...lines);
       if (!vesting || vesting.cancelledAt > 0 || miscounted || unsure) continue;

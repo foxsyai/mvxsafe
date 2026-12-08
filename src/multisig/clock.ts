@@ -21,17 +21,31 @@ const MOST_AHEAD = 86400;
 const steady = () =>
   typeof performance !== 'undefined' ? performance.now() : Date.now();
 
+type Mark = { stamp: number; steady: number; wall: number };
 // The latest block's time and when it was read on both clocks.
-let anchor: { stamp: number; steady: number; wall: number } | null = null;
+let anchor: Mark | null = null;
+// The latest block time another answer gave (mvxvest's figures of a vesting),
+// carried on the same way: a read of the API's latest block, which can lag
+// the node that answered, does not take the clock below it (review of PR #50).
+let noted: Mark | null = null;
 // The last read failed and no clock that can be trusted is known.
 let failed = false;
 let reading: Promise<void> | null = null;
 
 const localSeconds = () => Math.floor(Date.now() / 1000);
 
+const markNow = (stamp: number): Mark => ({
+  stamp,
+  steady: steady(),
+  wall: Date.now()
+});
+const carried = (mark: Mark) =>
+  mark.stamp + Math.floor((steady() - mark.steady) / 1000);
+const moved = (mark: Mark) =>
+  Math.abs(Date.now() - mark.wall - (steady() - mark.steady)) >= JUMP_MS;
+
 /** The network's second now, carried on from its block (null when unknown). */
-const networkSeconds = () =>
-  anchor ? anchor.stamp + Math.floor((steady() - anchor.steady) / 1000) : null;
+const networkSeconds = () => (anchor ? carried(anchor) : null);
 
 /**
  * True when this computer's clock and the steady one have parted since the
@@ -40,11 +54,7 @@ const networkSeconds = () =>
  * block is then not to be trusted until it has been read again (review of PR
  * #48).
  */
-export const clockJumped = () => {
-  if (!anchor) return false;
-  const passed = steady() - anchor.steady;
-  return Math.abs(Date.now() - anchor.wall - passed) >= JUMP_MS;
-};
+export const clockJumped = () => (anchor ? moved(anchor) : false);
 
 const readRecently = () =>
   anchor !== null && steady() - anchor.steady < READ_GAP_MS && !clockJumped();
@@ -83,17 +93,17 @@ export const networkBehind = () => Math.max(0, localSeconds() - networkNow());
  * A block's time the network gave with another answer, such as mvxvest's
  * figures of a vesting. The chain's time never goes back: a later one moves
  * the network's clock forward (the API's latest block can lag the node that
- * answered) and one stands for it when it could not be read. Only once a read
- * of the clock was tried (review of PR #50).
+ * answered) and one stands for it when it could not be read. Later reads of
+ * the API's latest block do not take the clock below it. Only once a read of
+ * the clock was tried (review of PR #50).
  */
 export const noteNetworkTime = (stamp: number) => {
   if (!Number.isSafeInteger(stamp) || stamp <= 0) return;
+  if (!anchor && !failed) return;
+  if (!noted || moved(noted) || stamp > carried(noted)) noted = markNow(stamp);
   const network = networkSeconds();
-  if (
-    network !== null && !clockJumped() ? stamp <= network : !anchor && !failed
-  )
-    return;
-  anchor = { stamp, steady: steady(), wall: Date.now() };
+  if (network !== null && !clockJumped() && stamp <= network) return;
+  anchor = markNow(stamp);
   failed = false;
 };
 
@@ -128,7 +138,10 @@ export const readNetworkClock = (): Promise<void> => {
       // Unread: said below.
     }
     if (Number.isSafeInteger(stamp) && stamp > 0) {
-      anchor = { stamp, steady: steady(), wall: Date.now() };
+      // Not below a block time mvxvest gave, unless this computer's clock
+      // moved since (review of PR #50).
+      const least = noted && !moved(noted) ? carried(noted) : 0;
+      anchor = markNow(Math.max(stamp, least));
       failed = false;
     } else if (!anchor || clockJumped()) {
       anchor = null;
@@ -142,6 +155,7 @@ export const readNetworkClock = (): Promise<void> => {
 /** For tests: forget what was read. */
 export const resetNetworkClock = () => {
   anchor = null;
+  noted = null;
   failed = false;
   reading = null;
 };

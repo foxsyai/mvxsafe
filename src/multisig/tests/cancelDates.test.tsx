@@ -382,6 +382,48 @@ describe('the clock of a cancel card', () => {
     expect(secondOf(card.vesting)).toBe(T);
   });
 
+  // Third review of PR #50.
+  it('a later read of the lagging API does not take the clock back', async () => {
+    mockVesting.current = {
+      ...tranches,
+      schedule: trancheSchedule([
+        { time: T - DAY, amount: 4n * UNIT },
+        { time: T - 300, amount: 3n * UNIT },
+        { time: T + 30 * DAY, amount: 3n * UNIT }
+      ]),
+      claimed: 7n * UNIT,
+      vested: 7n * UNIT
+    };
+    mockChain.stamp = T - 600;
+    const card = await inspectAction(await cancelAction(), SAFE);
+    // Two minutes on, the form on the same page reads the clock again.
+    jest.advanceTimersByTime(120000);
+    mockChain.stamp = T - 480;
+    await readNetworkClock();
+    expect(secondOf(card.vesting)).toBe(T + 120);
+    const later = card.at!(secondOf(card.vesting));
+    expect(texts(later.checks)).toContain(
+      `: 0 ${TOKEN} has vested and stays theirs to claim (they have claimed 7 ${TOKEN} already). 3 ${TOKEN} not yet vested comes back`
+    );
+    expect(later.hold).toBeUndefined();
+  });
+
+  it("worked out before the second of mvxvest's own figures: no figure of its own, red and held", async () => {
+    mockVesting.current = { ...tranches, claimed: 0n };
+    const card = await inspectAction(await cancelAction(), SAFE);
+    const early = card.at!(T - 60);
+    expect(texts(early.checks)).not.toMatch(/has vested and stays theirs/);
+    const line = early.checks.find((check) =>
+      /later than the second this card would be worked out on/.test(check.text)
+    );
+    expect(line?.tone).toBe('bad');
+    expect(line?.text).toBe(
+      `mvxvest gave these figures for ${utcMinute(T)}, later than the second this card would be worked out on (${utcMinute(T - 60)}): what has vested cannot be said here. Load this page again.`
+    );
+    expect(early.hold).toBe(true);
+    expect(nextChangeOf(early.vesting)).toBeNull();
+  });
+
   it('a batch is still judged on the later clock: too soon a tranche is the cautious side', async () => {
     at(T + 3 * 3600);
     await inspectAction(await cancelAction(), SAFE);
