@@ -254,6 +254,35 @@ describe('a cancel card at a date', () => {
     expect(outOfDate(card.vesting, T + 5)).toBe(false);
     expect(outOfDate(card.vesting, T + 60)).toBe(false);
     expect(outOfDate(card.vesting, T + 61)).toBe(true);
+    // A batch's press costs nothing to hold: there each step holds it
+    // (VEST-02, seventh review of PR #50).
+    const S = T - 55;
+    const batch = {
+      kind: 'create' as const,
+      contract: pin.address,
+      token: TOKEN,
+      decimals: 18,
+      cancelable: true,
+      label: '',
+      entries: [
+        {
+          beneficiary: BOB,
+          total: 10n * UNIT,
+          schedule: {
+            start: S,
+            cliff: S,
+            cliffAmount: 0n,
+            end: S + 120,
+            curve: { kind: 'stepped', interval: 60 }
+          } as Schedule
+        }
+      ],
+      paidToken: 10n * UNIT,
+      paidEgld: 0n,
+      now: S + 55
+    };
+    expect(outOfDate(batch, S + 59)).toBe(false);
+    expect(outOfDate(batch, S + 62)).toBe(true);
   });
 
   it('a stepped vesting: worked out at each step', async () => {

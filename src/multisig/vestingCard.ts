@@ -160,9 +160,10 @@ export const nextChangeOf = (details?: VestingDetails): number | null =>
     : null;
 
 // A linear share is said as of the second the card was worked out: this much
-// later, it still stands for what the signer saw. So does a stepped share
-// whose steps are this short or shorter: otherwise nearly every press on it
-// would be held (review of PR #50).
+// later, it still stands for what the signer saw. On a cancel so does a
+// stepped share whose steps are this short or shorter: otherwise nearly every
+// press on it would be held while more vests. A batch's press costs nothing
+// to hold, so there each step holds it (VEST-02, review of PR #50).
 const LINEAR_DRIFT_SECONDS = 60;
 
 /**
@@ -191,7 +192,8 @@ export const outOfDate = (
     const { schedule } = entry;
     const growing =
       (schedule.curve?.kind === 'linear' ||
-        (schedule.curve?.kind === 'stepped' &&
+        (details.kind === 'cancel' &&
+          schedule.curve?.kind === 'stepped' &&
           Number(schedule.curve.interval) <= LINEAR_DRIFT_SECONDS)) &&
       said.cliff === would.cliff &&
       then >= Number(schedule.cliff) &&
