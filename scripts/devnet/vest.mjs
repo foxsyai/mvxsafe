@@ -16,6 +16,20 @@
 //              changed: it must fail, and the tokens come back to the safe
 //   status     what the safe and the beneficiaries hold
 //
+// Past tranche dates (brief of 8 Dec 2026), in this order, on the PINNED
+// devnet mvxvest:
+//   pastpropose  one batch with (a) a six-monthly vesting whose first tranche
+//                has passed and (b) a monthly one whose first two have,
+//                proposed with the tick and signed, left pending so its card
+//                can be read in the app (vest-cards.mjs)
+//   pastperform  carried out: the keys arrive, and what mvxvest says each
+//                vesting can claim is exactly what the form and card said
+//   pastclaim    each beneficiary claims at once and gets exactly that; a
+//                second claim is refused and nothing more vests before the
+//                next date
+//   pastcancel   the safe cancels both with its cancel keys: the unvested
+//                rest comes back to it
+//
 // State and every hash: scripts/devnet/vest-state.json. Results:
 // docs/vestings-from-a-safe.md.
 import { blake2b } from '@noble/hashes/blake2b';
@@ -26,8 +40,10 @@ import {
   buildProposeCancelVesting,
   buildProposeVestings,
   CANCEL_GAS_NEED,
+  cancelGasNeed,
   mvxvestFor,
   trancheSchedule,
+  vestedAtCreation,
   vestingGasNeed,
   vestingPayment,
   vestingProblem
@@ -277,6 +293,191 @@ const steps = {
     state.pending = { batch, cancel, key: key.identifier };
     save();
     console.log(`       pending: #${batch} (batch), #${cancel} (cancel ${key.identifier})`);
+  },
+
+  async pastpropose() {
+    if (state.past) return console.log(`already proposed: action #${state.past.action}`);
+    const [alice, bob, erin, frank] = ['alice', 'bob', 'erin', 'frank'].map(load);
+    const at = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+    // (a) six-monthly: the first tranche passed.
+    const sixMonthly = [at(2026, 11, 9), at(2027, 5, 9), at(2027, 11, 9), at(2028, 5, 9), at(2028, 11, 9), at(2029, 5, 9)].map((time) => ({
+      time,
+      amount: 2n * UNIT
+    }));
+    // (b) monthly, 36 tranches: the first two passed, the next on 20 Dec.
+    const monthly = Array.from({ length: 36 }, (_, k) => ({ time: at(2026, 10 + k, 20), amount: UNIT / 2n }));
+    const entries = [
+      { beneficiary: erin.address.toBech32(), schedule: trancheSchedule(sixMonthly) },
+      { beneficiary: frank.address.toBech32(), schedule: trancheSchedule(monthly) }
+    ];
+    const label = 'mvxsafe past tranches';
+    const facts = await readFacts(PINNED, TOKEN);
+    const input = { pin: PINNED, facts, safe: SAFE, token: TOKEN, cancelable: true, label, entries, decimals: 18 };
+    // Without the tick it is refused, as in the form; with it, taken.
+    const unticked = vestingProblem(input);
+    console.log(`       without the tick: ${unticked}`);
+    if (!/Tick the box/.test(unticked)) throw new Error('expected the batch to wait for the tick');
+    const problem = vestingProblem({ ...input, pastConfirmed: true });
+    if (problem) throw new Error(`refused before proposing: ${problem}`);
+    const now = Math.floor(Date.now() / 1000);
+    for (const [k, entry] of entries.entries()) {
+      const share = vestedAtCreation(entry, now);
+      console.log(`       vesting ${k + 1}: claimable as soon as it is created ${shown(share.amount)} ${TOKEN} (${share.tranches} tranches)`);
+    }
+    const payment = vestingPayment(entries, facts);
+    console.log(`       fees ${shown(facts.fee)} EGLD a vesting + ${facts.tokenFeeBps} bps: pays ${shown(payment.tokenAmount)} ${TOKEN} and ${shown(payment.egldFee)} EGLD`);
+    const id = await propose(
+      SAFE,
+      (context) => buildProposeVestings(context, { pin: PINNED, facts, token: TOKEN, cancelable: true, label, entries, decimals: 18, pastConfirmed: true }),
+      alice,
+      label,
+      log
+    );
+    await sign(SAFE, id, bob, label, log);
+    state.past = { action: id, label, entries };
+    save();
+    console.log(`       #${id} proposed and signed; read its card, then run pastperform`);
+  },
+
+  async pastperform() {
+    const past = state.past;
+    if (past.performed) return console.log(`already carried out: #${past.action}`);
+    const alice = load('alice');
+    const entries = past.entries.map((entry) => ({ beneficiary: entry.beneficiary, schedule: trancheSchedule(entry.schedule.curve.tranches) }));
+    const facts = await readFacts(PINNED, TOKEN);
+    const payment = vestingPayment(entries, facts);
+    const beneficiaries = ['erin', 'frank'].map((name) => load(name).address.toBech32());
+    const claimBefore = await Promise.all(beneficiaries.map(async (address) => new Set((await heldKeys(PINNED.claimKey, address)).map((nft) => nft.identifier))));
+    const keysBefore = new Set((await heldKeys(PINNED.cancelKey)).map((nft) => nft.identifier));
+    const tokensBefore = await tokenBalance(SAFE);
+    const need = vestingGasNeed({ entries, cancelable: true, feesPaid: payment.tokenFee > 0n || payment.egldFee > 0n });
+    const plan = performPlan({ name: 'SendAsyncCall', callNeed: need });
+    console.log(`       perform budget ${plan.gasLimit.toLocaleString('en-US')} (need ${need.toLocaleString('en-US')} plus a fifth)`);
+    const { onNetwork } = await perform(SAFE, past.action, alice, past.label, plan.gasLimit, log);
+    await sleep(10000);
+    const cancelKeys = (await heldKeys(PINNED.cancelKey)).filter((nft) => !keysBefore.has(nft.identifier));
+    if (cancelKeys.length !== 2) throw new Error(`expected two cancel keys in the safe, found ${cancelKeys.length}`);
+    const vestings = [];
+    for (const [k, address] of beneficiaries.entries()) {
+      const key = (await heldKeys(PINNED.claimKey, address)).find((nft) => !claimBefore[k].has(nft.identifier));
+      const [id] = await query(PINNED.address, 'getVestingByClaimNonce', [hexArg(key.nonce)]);
+      const vesting = Number(big(id));
+      const cancel = [];
+      for (const held of cancelKeys) {
+        const [of] = await query(PINNED.address, 'getVestingByCancelNonce', [hexArg(held.nonce)]);
+        if (Number(big(of)) === vesting) cancel.push(held);
+      }
+      const [claimable] = await query(PINNED.address, 'getClaimable', [hexArg(vesting)]);
+      const expected = vestedAtCreation(entries[k], Math.floor(Date.now() / 1000)).amount;
+      const total = entries[k].schedule.curve.tranches.reduce((sum, tranche) => sum + tranche.amount, 0n);
+      console.log(
+        `       vesting #${vesting} to ${address.slice(0, 12)}…: claim key ${key.identifier}, cancel key ${cancel[0]?.identifier}; mvxvest says claimable ${shown(big(claimable))}, the form said ${shown(expected)}: ${big(claimable) === expected ? 'SAME' : 'DIFFERENT'}`
+      );
+      if (big(claimable) !== expected || cancel.length !== 1) throw new Error('claimable at creation differs from what was shown');
+      vestings.push({ vesting, beneficiary: address, claimKey: key.identifier, claimNonce: key.nonce, cancelKey: cancel[0].identifier, cancelNonce: cancel[0].nonce, atCreation: expected, total });
+    }
+    past.performed = { hash: onNetwork.txHash, paid: tokensBefore - (await tokenBalance(SAFE)), expectedPaid: payment.tokenAmount };
+    past.vestings = vestings;
+    save();
+    console.log(`       the safe paid ${shown(past.performed.paid)} ${TOKEN} (expected ${shown(payment.tokenAmount)})`);
+  },
+
+  async pastclaim() {
+    const past = state.past;
+    for (const [k, name] of ['erin', 'frank'].entries()) {
+      const account = load(name);
+      const v = past.vestings[k];
+      const claim = (gasLimit = 0n) =>
+        vestFactory.createTransactionForExecute(account.address, {
+          contract: Address.newFromBech32(PINNED.address),
+          function: 'claim',
+          gasLimit,
+          arguments: [],
+          tokenTransfers: [new TokenTransfer({ token: new Token({ identifier: PINNED.claimKey, nonce: BigInt(v.claimNonce) }), amount: 1n })]
+        });
+      if (!v.claimed) {
+        const before = await tokenBalance(account.address.toBech32());
+        await send(await claim(), account, `${name} claims with ${v.claimKey}`, { log });
+        let received = 0n;
+        for (let at = 0; at < 12 && received === 0n; at++) {
+          await sleep(3000);
+          received = (await tokenBalance(account.address.toBech32())) - before;
+        }
+        console.log(`       ${name} received ${shown(received)} ${TOKEN}; claimable at creation was ${shown(BigInt(v.atCreation))}: ${received === BigInt(v.atCreation) ? 'EXACT' : 'DIFFERENT'}`);
+        if (received !== BigInt(v.atCreation)) throw new Error('the claim paid something else');
+        v.claimed = received.toString();
+        save();
+      }
+      if (v.nothingMore) continue;
+      const [left] = await query(PINNED.address, 'getClaimable', [hexArg(v.vesting)]);
+      const tranches = past.entries[k].schedule.curve.tranches.map((tranche) => ({ time: Number(tranche.time), amount: BigInt(tranche.amount) }));
+      const next = tranches.find((tranche) => tranche.time > Math.floor(Date.now() / 1000));
+      const [justBefore] = await query(PINNED.address, 'getVestedAt', [hexArg(v.vesting), hexArg(next.time - 1)]);
+      const [atNext] = await query(PINNED.address, 'getVestedAt', [hexArg(v.vesting), hexArg(next.time)]);
+      console.log(
+        `       ${name}: now claimable ${shown(big(left))}; vested one second before the next date (${new Date(next.time * 1000).toISOString().slice(0, 10)}) ${shown(big(justBefore))}, at it ${shown(big(atNext))}`
+      );
+      if (big(left) !== 0n || big(justBefore) !== BigInt(v.atCreation) || big(atNext) !== BigInt(v.atCreation) + next.amount)
+        throw new Error('more than the past tranches is claimable before the next date');
+      // The key came back with the claim. A second claim now fails on chain
+      // (a fixed gas limit, so it is sent rather than refused in advance).
+      const again = await send(await claim(15_000_000n), account, `${name} claims again at once (nothing to claim)`, { log, expectFailure: true });
+      const said = again.events
+        .filter((event) => event.identifier === 'signalError')
+        .map((event) => Buffer.from(event.topics?.[1] ?? '', 'base64').toString())
+        .join('; ');
+      console.log(`       the second claim failed: ${said || 'failed'}`);
+      v.nothingMore = { hash: again.onNetwork?.txHash, said };
+      save();
+    }
+  },
+
+  async pastcancel() {
+    const past = state.past;
+    const [alice, bob] = ['alice', 'bob'].map(load);
+    for (const [k, v] of past.vestings.entries()) {
+      if (v.cancelled) {
+        console.log(`       vesting #${v.vesting} already cancelled`);
+        continue;
+      }
+      const label = `cancel vesting ${v.vesting} (past tranches)`;
+      if (!v.cancelPending) {
+        const facts = await readFacts(PINNED);
+        const id = await propose(
+          SAFE,
+          (context) => buildProposeCancelVesting(context, { pin: PINNED, facts, collection: PINNED.cancelKey, nonce: v.cancelNonce }),
+          alice,
+          label,
+          log
+        );
+        await sign(SAFE, id, bob, label, log);
+        v.cancelPending = id;
+        save();
+        if (process.env.CARD_FIRST) {
+          console.log(`       #${id} proposed and signed; read its card, then run pastcancel again`);
+          return;
+        }
+      }
+      // The gas the card gives: mvxvest loads the whole vesting to cancel it,
+      // so it grows with the tranches (cancelGasNeed, audit VBD-04).
+      const tranches = past.entries[k].schedule.curve.tranches.length;
+      const plan = performPlan({ name: 'SendAsyncCall', callNeed: cancelGasNeed(tranches) });
+      console.log(`       ${tranches} tranches: perform budget ${plan.gasLimit.toLocaleString('en-US')}`);
+      const before = await tokenBalance(SAFE);
+      await perform(SAFE, v.cancelPending, alice, label, plan.gasLimit, log);
+      let back = 0n;
+      for (let at = 0; at < 12 && back === 0n; at++) {
+        await sleep(3000);
+        back = (await tokenBalance(SAFE)) - before;
+      }
+      const rest = BigInt(v.total) - BigInt(v.atCreation);
+      console.log(`       the safe got back ${shown(back)} ${TOKEN}; the unvested rest was ${shown(rest)}: ${back === rest ? 'EXACT' : 'DIFFERENT'}`);
+      if (back !== rest) throw new Error('the cancel returned something else');
+      const stillHeld = (await heldKeys(PINNED.cancelKey)).some((nft) => nft.identifier === v.cancelKey);
+      v.cancelled = { action: v.cancelPending, back: back.toString(), keyBurned: !stillHeld };
+      delete v.cancelPending;
+      save();
+    }
   },
 
   async status() {

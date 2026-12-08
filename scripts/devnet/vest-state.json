@@ -125,6 +125,102 @@
       "hash": "0141c447a3203765b73c88e84ef9c4376fac70f251088f17b0d9fa6866a1791a",
       "gasLimit": "7431899",
       "ok": true
+    },
+    {
+      "label": "propose mvxsafe past tranches",
+      "hash": "9c89848d9aad83377b17ae80c6c6f5b8b68ef324baa6186b06b8519e093db2c9",
+      "gasLimit": "24707387",
+      "ok": true
+    },
+    {
+      "label": "sign mvxsafe past tranches (#55)",
+      "hash": "674a62b7cd7bc60c897c9e871d9121dc58dd5ad4c016018b49865b7175de982c",
+      "gasLimit": "5234050",
+      "ok": true
+    },
+    {
+      "label": "carry out mvxsafe past tranches (#55)",
+      "hash": "3a1182cda645a6a95d580225ad9f705fcb8b007b6949976db91294c6ad4da04f",
+      "gasLimit": "89500000",
+      "ok": true
+    },
+    {
+      "label": "erin claims with VESTKEY-8f217c-02fa",
+      "hash": "1b1324684ec258216d0f9a78cc15189f0c103b1e8ac3f873513622c73c002925",
+      "gasLimit": "10803522",
+      "ok": true
+    },
+    {
+      "label": "erin claims again at once (nothing to claim)",
+      "hash": "582622d858a3fd2208025880543963c9bdf6b20248a5c01d3b71487627b957b0",
+      "gasLimit": "15000000",
+      "ok": false
+    },
+    {
+      "label": "frank claims with VESTKEY-8f217c-02fb",
+      "hash": "07c160798eb8759ec432b8981cf950836456eeb513c1a1d364efca17390d1d1b",
+      "gasLimit": "18822358",
+      "ok": true
+    },
+    {
+      "label": "frank claims again at once (nothing to claim)",
+      "hash": "7347c7d485b1399461738b0673fc14a3cd91ea2cd0598fc3c31c5211d8773496",
+      "gasLimit": "15000000",
+      "ok": false
+    },
+    {
+      "label": "propose cancel vesting 762 (past tranches)",
+      "hash": "cabac7f0f9d09278d907a1af4bf068d8d84eea47c4992e274d017b89b439a60d",
+      "gasLimit": "7431899",
+      "ok": true
+    },
+    {
+      "label": "sign cancel vesting 762 (past tranches) (#56)",
+      "hash": "5e5d91cb9d408e71033d97cb2ac6b0e2752bcb7c1759873a4350302763cc5fbe",
+      "gasLimit": "5186554",
+      "ok": true
+    },
+    {
+      "label": "carry out cancel vesting 762 (past tranches) (#56)",
+      "hash": "62e60f3dd154452a7fd693214ebfd04cac152bbf75c97014bcb0f9d5bd9bbddf",
+      "gasLimit": "24300000",
+      "ok": true
+    },
+    {
+      "label": "propose cancel vesting 763 (past tranches)",
+      "hash": "06cf435959621c45317fdffff5290614b389c7a0141aac0225b89f1cf02f9679",
+      "gasLimit": "7431899",
+      "ok": true
+    },
+    {
+      "label": "sign cancel vesting 763 (past tranches) (#57)",
+      "hash": "7284d912b9a5efe9c5b78e19928c230388032952c6ccf0bc1ee9d988f696a568",
+      "gasLimit": "5144196",
+      "ok": true
+    },
+    {
+      "label": "carry out cancel vesting 763 (past tranches) (#57)",
+      "hash": "f047e4edfa0561b1922d661a4270fa125a84eea898c8811f5e655737fcbface2",
+      "gasLimit": "24300000",
+      "ok": false
+    },
+    {
+      "label": "propose cancel vesting 763 (past tranches)",
+      "hash": "243715cec654f2e3da2a4a79c525eefd32f24c29b4677b52deaa65b0d7eec21f",
+      "gasLimit": "7431899",
+      "ok": true
+    },
+    {
+      "label": "sign cancel vesting 763 (past tranches) (#58)",
+      "hash": "b1458d5ccf00a2970e83b4b90f907b0d45391e5b41a03b2c3ab245ea9519dfa3",
+      "gasLimit": "5144196",
+      "ok": true
+    },
+    {
+      "label": "carry out cancel vesting 763 (past tranches) (#58)",
+      "hash": "0761f1400e658fd4d47f8362a95deb1eb9b090488058705bef1213c11aec2abe",
+      "gasLimit": "37600000",
+      "ok": true
     }
   ],
   "created": {
@@ -160,5 +256,259 @@
     "batch": 37,
     "cancel": 38,
     "key": "VESTCANCEL-bd731d-01bc"
+  },
+  "past": {
+    "action": 55,
+    "label": "mvxsafe past tranches",
+    "entries": [
+      {
+        "beneficiary": "erd1vsfzda20hmvjc7f7mymvyff5gusql04yug2ehtchrdalj2dad85q3685a5",
+        "schedule": {
+          "start": 1794182400,
+          "cliff": 1794182400,
+          "cliffAmount": "0",
+          "end": 1872979200,
+          "curve": {
+            "kind": "tranches",
+            "tranches": [
+              {
+                "time": 1794182400,
+                "amount": "2000000000000000000"
+              },
+              {
+                "time": 1809820800,
+                "amount": "2000000000000000000"
+              },
+              {
+                "time": 1825718400,
+                "amount": "2000000000000000000"
+              },
+              {
+                "time": 1841443200,
+                "amount": "2000000000000000000"
+              },
+              {
+                "time": 1857340800,
+                "amount": "2000000000000000000"
+              },
+              {
+                "time": 1872979200,
+                "amount": "2000000000000000000"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "beneficiary": "erd15ugay3nmrezmar6fx84s7n8rqf9s5vne0yrqtrcgtlacyy3rmg8skz0fqn",
+        "schedule": {
+          "start": 1792454400,
+          "cliff": 1792454400,
+          "cliffAmount": "0",
+          "end": 1884556800,
+          "curve": {
+            "kind": "tranches",
+            "tranches": [
+              {
+                "time": 1792454400,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1795132800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1797724800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1800403200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1803081600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1805500800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1808179200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1810771200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1813449600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1816041600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1818720000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1821398400,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1823990400,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1826668800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1829260800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1831939200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1834617600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1837123200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1839801600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1842393600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1845072000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1847664000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1850342400,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1853020800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1855612800,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1858291200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1860883200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1863561600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1866240000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1868659200,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1871337600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1873929600,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1876608000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1879200000,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1881878400,
+                "amount": "500000000000000000"
+              },
+              {
+                "time": 1884556800,
+                "amount": "500000000000000000"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "performed": {
+      "hash": "3a1182cda645a6a95d580225ad9f705fcb8b007b6949976db91294c6ad4da04f",
+      "paid": "30030000000000000000",
+      "expectedPaid": "30030000000000000000"
+    },
+    "vestings": [
+      {
+        "vesting": 762,
+        "beneficiary": "erd1vsfzda20hmvjc7f7mymvyff5gusql04yug2ehtchrdalj2dad85q3685a5",
+        "claimKey": "VESTKEY-8f217c-02fa",
+        "claimNonce": 762,
+        "cancelKey": "VESTCANCEL-bd731d-01c9",
+        "cancelNonce": 457,
+        "atCreation": "2000000000000000000",
+        "total": "12000000000000000000",
+        "claimed": "2000000000000000000",
+        "nothingMore": {
+          "hash": "582622d858a3fd2208025880543963c9bdf6b20248a5c01d3b71487627b957b0",
+          "said": "nothing to claim yet"
+        },
+        "cancelled": {
+          "action": 56,
+          "back": "10000000000000000000",
+          "keyBurned": true
+        }
+      },
+      {
+        "vesting": 763,
+        "beneficiary": "erd15ugay3nmrezmar6fx84s7n8rqf9s5vne0yrqtrcgtlacyy3rmg8skz0fqn",
+        "claimKey": "VESTKEY-8f217c-02fb",
+        "claimNonce": 763,
+        "cancelKey": "VESTCANCEL-bd731d-01ca",
+        "cancelNonce": 458,
+        "atCreation": "1000000000000000000",
+        "total": "18000000000000000000",
+        "claimed": "1000000000000000000",
+        "nothingMore": {
+          "hash": "7347c7d485b1399461738b0673fc14a3cd91ea2cd0598fc3c31c5211d8773496",
+          "said": "nothing to claim yet"
+        },
+        "failedCancel": {
+          "action": 57,
+          "hash": "f047e4edfa0561b1922d661a4270fa125a84eea898c8811f5e655737fcbface2",
+          "why": "not enough gas: this script first gave every cancel the one-tranche budget (CANCEL_GAS_NEED); the card gives cancelGasNeed(tranches). The key came back to the safe."
+        },
+        "cancelled": {
+          "action": 58,
+          "back": "17000000000000000000",
+          "keyBurned": true
+        }
+      }
+    ]
   }
 }

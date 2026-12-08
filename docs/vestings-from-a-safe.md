@@ -236,6 +236,31 @@ Two actions were left pending on the safe:
   2 TSAFED has vested and stays theirs to claim. 4 TSAFED not yet vested comes back to this
   safe".
 
+### Tranche dates in the past (8 December 2026, `vest.mjs pastpropose` to `pastcancel`)
+
+One batch from the safe on the pinned contract, built by the shipped builder with the tick
+(`pastConfirmed`). Without it, `vestingProblem` refused the batch with the form's words. Two
+vestings, both cancelable:
+
+- **(a) erin, six-monthly:** 6 tranches of 2 TSAFED from 9 November 2026, the first in the past;
+- **(b) frank, monthly:** 36 tranches of 0.5 TSAFED from 20 October 2026, the first two in the past.
+
+| Step | Action | Hash |
+| --- | --- | --- |
+| Proposed with the tick and signed. Its card, read in a local devnet build of this change, marks the 3 past tranches "(vests at creation)", gives each vesting's share (2 and 1) and the batch's (3 TSAFED, 3 tranches of 2 vestings), and says it once in amber | #55 | `9c89848d9aad83377b17ae80c6c6f5b8b68ef324baa6186b06b8519e093db2c9` |
+| Carried out, paying exactly 30.03 TSAFED and 0.2 EGLD. Vestings #762 and #763; both cancel keys (`VESTCANCEL-bd731d-01c9`, `-01ca`) arrive in the safe. mvxvest's `getClaimable` reads 2 and 1, the amounts the form and the card gave | #55 | `3a1182cda645a6a95d580225ad9f705fcb8b007b6949976db91294c6ad4da04f` |
+| erin claims at once with `VESTKEY-8f217c-02fa`: exactly 2 TSAFED | | `1b1324684ec258216d0f9a78cc15189f0c103b1e8ac3f873513622c73c002925` |
+| erin claims again at once: fails, "nothing to claim yet". `getVestedAt` reads 2 one second before 9 May 2027 and 4 at it | | `582622d858a3fd2208025880543963c9bdf6b20248a5c01d3b71487627b957b0` |
+| frank claims at once with `VESTKEY-8f217c-02fb`: exactly 1 TSAFED | | `07c160798eb8759ec432b8981cf950836456eeb513c1a1d364efca17390d1d1b` |
+| frank claims again at once: fails, "nothing to claim yet". `getVestedAt` reads 1 one second before 20 December 2026 and 1.5 at it | | `7347c7d485b1399461738b0673fc14a3cd91ea2cd0598fc3c31c5211d8773496` |
+| The safe cancels #762 with its key: the unvested 10 TSAFED come back, the key is burned | #56 | `62e60f3dd154452a7fd693214ebfd04cac152bbf75c97014bcb0f9d5bd9bbddf` |
+| The safe cancels #763 with 24.3M gas: fails, "not enough gas" in mvxvest's `cancel`; the key comes back to the safe and the action is used up. The rehearsal script had given every cancel the one-tranche budget; the card gives `cancelGasNeed(tranches)` (audit VBD-04) | #57 | `f047e4edfa0561b1922d661a4270fa125a84eea898c8811f5e655737fcbface2` |
+| Proposed again; its card reads "17 TSAFED not yet vested comes back to this safe". Carried out with the card's budget for 36 tranches, 37.6M: the unvested 17 TSAFED come back, the key is burned | #58 | `0761f1400e658fd4d47f8362a95deb1eb9b090488058705bef1213c11aec2abe` |
+
+The card of #58 also said "Tried just now as the safe would send it: it works and needs 13,584,486
+gas". That trial sees only the part that runs in the safe's shard, so the card gives the larger,
+measured need (`inspect.ts`). #57 shows what the smaller figure would have done.
+
 ## The audit of 6 November
 
 Three adversarial auditors read this change before it was merged: the builders, the card and the
