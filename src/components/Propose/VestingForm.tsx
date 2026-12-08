@@ -10,6 +10,8 @@ import { TokenBalance } from 'multisig/reads';
 import {
   batchBudget,
   entryTotal,
+  NewVesting,
+  vestedAtCreation,
   VESTING_LIMITS,
   VestingFacts,
   vestingPayment,
@@ -41,6 +43,23 @@ import {
 // safe, and no token passes through a signer's own wallet. One row per tranche;
 // what the signers will read is shown before anything is proposed, and every
 // check the card makes is made here first.
+//
+// A tranche dated at or before now vests at creation, claimable at once. That
+// is taken only as a choice: the form says what each vesting and the batch can
+// claim at once, and Propose waits for a tick tied to exactly those tranches
+// (past tranche dates, 8 Dec 2026).
+
+/** The tranches that vest at creation, as a key: a tick stands only for these. */
+const pastKeyOf = (entries: NewVesting[], now: number) =>
+  entries
+    .map((entry) => {
+      const share = vestedAtCreation(entry, now);
+      return share.tranches > 0
+        ? `${entry.beneficiary}:${share.tranches}:${share.amount}`
+        : '';
+    })
+    .filter(Boolean)
+    .join('|');
 
 const PLACEHOLDER = [
   'erd1..., 2027-05-01, 250000',
@@ -80,6 +99,8 @@ export const VestingForm = ({
   const [count, setCount] = useState('8');
   const [every, setEvery] = useState('6');
   const [scheduleError, setScheduleError] = useState('');
+  // The tranches in the past the proposer ticked for, as pastKeyOf gives them.
+  const [pastTicked, setPastTicked] = useState('');
 
   const token = fungible.find((candidate) => candidate.identifier === tokenId);
   const decimals = token?.decimals ?? 18;
@@ -142,6 +163,9 @@ export const VestingForm = ({
 
   if (!pin) return null;
 
+  const now = Math.floor(Date.now() / 1000);
+  const pastKey = pastKeyOf(entries, now);
+  const pastConfirmed = pastKey !== '' && pastTicked === pastKey;
   const factsNow = facts ? { ...facts, payableContracts } : null;
   const problem =
     parsed.problem ||
@@ -154,7 +178,9 @@ export const VestingForm = ({
           cancelable,
           label,
           entries,
-          decimals
+          decimals,
+          pastConfirmed,
+          now
         })
       : '');
   const payment = facts ? vestingPayment(entries, facts) : null;
@@ -209,6 +235,14 @@ export const VestingForm = ({
     let reachedWallet = false;
     let sent = false;
     try {
+      // A tranche date passed since the form showed what vests at creation:
+      // the tick was for fewer tranches, so it is asked for again.
+      if (pastKeyOf(entries, Math.floor(Date.now() / 1000)) !== pastKey) {
+        setPastTicked('');
+        throw new Error(
+          'A tranche date has passed since this was shown. Check what vests at creation, then propose again.'
+        );
+      }
       // Read again now: a fee changed since the form showed it makes the
       // vesting fail after its signatures (mvxvest wants the payment exactly).
       forget(safe);
@@ -237,12 +271,14 @@ export const VestingForm = ({
         cancelable,
         label,
         entries,
-        decimals
+        decimals,
+        pastConfirmed
       });
       sent = true;
       // Proposed: the same batch is not one press away from a duplicate.
       setRows('');
       setLabel('');
+      setPastTicked('');
     } catch (failure) {
       if (!gate.newerOpen(mine)) {
         setError(
@@ -430,7 +466,8 @@ export const VestingForm = ({
                 total: entryTotal(entry)
               })),
               paidToken: payment.tokenAmount,
-              paidEgld: payment.egldFee
+              paidEgld: payment.egldFee,
+              now
             }}
           />
           {budget !== null && (
@@ -445,6 +482,21 @@ export const VestingForm = ({
             </p>
           )}
         </>
+      )}
+
+      {pastKey !== '' && (
+        <label className='mt-3 flex items-start gap-2 text-xs text-[#FBBF24]'>
+          <input
+            type='checkbox'
+            className='mt-0.5'
+            checked={pastConfirmed}
+            onChange={(event) =>
+              setPastTicked(event.target.checked ? pastKey : '')
+            }
+          />
+          Some tranches are in the past. They can be claimed as soon as the
+          vesting is created.
+        </label>
       )}
 
       {contractNotes.map((note) => (

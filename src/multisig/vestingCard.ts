@@ -46,6 +46,11 @@ export type VestingDetails =
       /** What the action pays, in the token and in EGLD. */
       paidToken: bigint;
       paidEgld: bigint;
+      /**
+       * When it was read, in seconds: tranches dated at or before it are
+       * listed as vesting at creation, with what can be claimed at once.
+       */
+      now?: number;
     }
   | {
       kind: 'cancel';
@@ -281,6 +286,10 @@ export const inspectVesting = async (
         `Its label is ${labelBytes} bytes, where mvxvest takes at most ${VESTING_LIMITS.labelBytes}. Carried out, it fails and the action is used up.`
       )
     );
+  // Tranches dated in the past vest at creation: information for every
+  // co-signer, not a mistake (past tranche dates, 8 Dec 2026). Each vesting's
+  // share is in the list above; the batch's is said once here.
+  const past = { vestings: 0, tranches: 0, amount: 0n };
   for (const [at, entry] of batch.entries.entries()) {
     const issues = entryIssues(entry, at, {
       safe,
@@ -290,13 +299,11 @@ export const inspectVesting = async (
       format: (raw) => amountIn(raw, token, decimals)
     });
     for (const issue of issues) {
-      if (issue.kind === 'past')
-        checks.push(
-          warn(
-            `${issue.text} What it releases vests the moment this is carried out.`
-          )
-        );
-      else if (issue.kind === 'refused')
+      if (issue.kind === 'past') {
+        past.vestings += 1;
+        past.tranches += issue.tranches ?? 0;
+        past.amount += issue.amount ?? 0n;
+      } else if (issue.kind === 'refused')
         checks.push(
           bad(
             `${issue.text} Carried out, the batch fails and the action is used up.`
@@ -320,6 +327,12 @@ export const inspectVesting = async (
       );
     }
   }
+  if (past.vestings > 0)
+    checks.push(
+      warn(
+        `Vests at creation: ${past.tranches} tranche${past.tranches === 1 ? '' : 's'} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'} ${past.tranches === 1 ? 'is' : 'are'} dated at or before ${when(now)}, when this card was read. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
+      )
+    );
   checks.push(
     batch.cancelable
       ? ok(
@@ -341,7 +354,8 @@ export const inspectVesting = async (
       label: batch.label,
       entries: batch.entries,
       paidToken,
-      paidEgld
+      paidEgld,
+      now
     },
     need: vestingGasNeed({
       entries: batch.entries,

@@ -105,7 +105,12 @@ export interface VestingInput {
   entries: NewVesting[];
   /** The token's decimals, to say amounts in its units. */
   decimals?: number;
-  /** Seconds; the dates must be after it. Defaults to now. */
+  /**
+   * The proposer ticked that tranches dated at or before now vest at creation
+   * and can be claimed at once. Without it such a batch is refused.
+   */
+  pastConfirmed?: boolean;
+  /** Seconds; what is dated at or before it vests at creation. Defaults to now. */
   now?: number;
 }
 
@@ -118,12 +123,18 @@ export declare const VESTING_LIMITS: {
   tranches: number;
   labelBytes: number;
   horizonSeconds: number;
+  pastSeconds: number;
 };
 export declare const trancheSchedule: (
   tranches: { time: number; amount: bigint }[]
 ) => Schedule;
 export declare const scheduleFromNative: (native: any) => Schedule;
 export declare const entryTotal: (entry: NewVesting) => bigint;
+export declare const vestedAtCreation: (
+  entry: NewVesting,
+  now: number
+) => { tranches: number; amount: bigint };
+export declare const PAST_UNCONFIRMED: string;
 export declare const encodeCreateBatchArgs: (batch: {
   cancelable: boolean;
   label: string;
@@ -170,7 +181,7 @@ export declare const entryIssues: (
     payableContracts?: string[];
     format?: (raw: bigint) => string;
   }
-) => { kind: IssueKind; text: string }[];
+) => { kind: IssueKind; text: string; amount?: bigint; tranches?: number }[];
 export declare const batchActionBytes: (input: {
   pin: VestingPin;
   safe: string;

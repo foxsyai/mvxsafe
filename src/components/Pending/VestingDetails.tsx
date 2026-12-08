@@ -1,10 +1,14 @@
 import { formatUnits, visible } from 'multisig/describe';
+import { vestedAtCreation } from 'multisig/vesting';
 import type { Schedule } from 'multisig/vesting';
 import type { VestingDetails as Details } from 'multisig/vestingCard';
 
 // Under the sentence of a vesting action: every vesting it creates, with each
 // date and amount, or the vesting a cancel key stops and what that does now.
-// What a signer checks against what the board agreed, line by line.
+// What a signer checks against what the board agreed, line by line. A tranche
+// dated at or before the moment it was read vests at creation: it is marked,
+// and what each vesting and the batch can claim at once is said, the same in
+// the form and on the card (past tranche dates, 8 Dec 2026).
 
 const when = (seconds: number) =>
   `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -16,14 +20,21 @@ const amount = (raw: bigint, decimals: number | null) =>
 
 const box =
   'mt-3 rounded-lg border border-[#2A2A32] bg-[#0E0E12] p-3 text-xs text-[#9AA0A6]';
+const amber = 'text-[#FBBF24]';
+
+const tranchesOf = (count: number) =>
+  `${count} tranche${count === 1 ? '' : 's'}`;
 const mono = 'font-mono text-white [overflow-wrap:anywhere]';
 
 const ScheduleLines = ({
   schedule,
-  decimals
+  decimals,
+  now
 }: {
   schedule: Schedule;
   decimals: number | null;
+  /** When given, tranches dated at or before it are marked as vesting at creation. */
+  now?: number;
 }) => {
   const { curve } = schedule;
   // A release at the cliff, on top of the curve: listed like a tranche, and
@@ -45,6 +56,11 @@ const ScheduleLines = ({
             <span className='text-white'>
               {amount(tranche.amount, decimals)}
             </span>
+            {now !== undefined &&
+              now >= schedule.cliff &&
+              tranche.time <= now && (
+                <span className={amber}> (vests at creation)</span>
+              )}
           </li>
         ))}
       </ul>
@@ -102,6 +118,16 @@ export const VestingDetails = ({ details }: { details: Details }) => {
     );
   }
 
+  const now = details.now;
+  const atCreation = details.entries.map((entry) =>
+    now === undefined
+      ? { tranches: 0, amount: 0n }
+      : vestedAtCreation(entry, now)
+  );
+  const past = atCreation.filter((share) => share.tranches > 0);
+  const pastAmount = past.reduce((sum, share) => sum + share.amount, 0n);
+  const pastTranches = past.reduce((sum, share) => sum + share.tranches, 0);
+
   return (
     <div className={box}>
       <p>
@@ -121,6 +147,14 @@ export const VestingDetails = ({ details }: { details: Details }) => {
         )}
         .
       </p>
+      {past.length > 0 && (
+        <p className={`mt-1 ${amber}`}>
+          Claimable as soon as it is created, in all:{' '}
+          {amount(pastAmount, details.decimals)} {details.token} (
+          {tranchesOf(pastTranches)} of {past.length} vesting
+          {past.length === 1 ? '' : 's'})
+        </p>
+      )}
       <ol className='mt-2 space-y-2'>
         {details.entries.map((entry, at) => (
           <li key={`${entry.beneficiary}-${at}`}>
@@ -130,9 +164,17 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                 {amount(entry.total, details.decimals)} {details.token}
               </span>
             </p>
+            {atCreation[at].tranches > 0 && (
+              <p className={amber}>
+                Claimable as soon as it is created:{' '}
+                {amount(atCreation[at].amount, details.decimals)}{' '}
+                {details.token} ({tranchesOf(atCreation[at].tranches)})
+              </p>
+            )}
             <ScheduleLines
               schedule={entry.schedule}
               decimals={details.decimals}
+              now={now}
             />
           </li>
         ))}

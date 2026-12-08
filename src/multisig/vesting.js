@@ -75,7 +75,10 @@ export const VESTING_LIMITS = {
   batchCancelable: 32,
   tranches: 120,
   labelBytes: 64,
-  horizonSeconds: 30 * 365 * 24 * 60 * 60
+  horizonSeconds: 30 * 365 * 24 * 60 * 60,
+  // mvxsafe's own: a tranche dated further back than this is taken for a
+  // typing mistake, never for an agreement (past tranche dates, 8 Dec 2026).
+  pastSeconds: 400 * 24 * 60 * 60
 };
 
 const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
@@ -134,6 +137,31 @@ export const entryTotal = (entry) => {
     (sum, tranche) => sum + BigInt(tranche.amount),
     BigInt(schedule?.cliffAmount ?? 0n)
   );
+};
+
+/**
+ * What a vesting created at `now` vests at once, which its beneficiary can
+ * claim as soon as it exists: every tranche dated at or before `now`, as
+ * mvxvest counts them (schedule.rs vested_at: a tranche vests at its own
+ * second), and a cliff release once its cliff has passed; nothing before the
+ * cliff. Only for a schedule of tranches, the one mvxsafe proposes; another
+ * curve gives nothing here.
+ */
+export const vestedAtCreation = (entry, now) => {
+  const schedule = entry.schedule ?? {};
+  // Nothing vests before the cliff, a tranche dated earlier included.
+  if (schedule.curve?.kind !== 'tranches' || now < Number(schedule.cliff))
+    return { tranches: 0, amount: 0n };
+  const passed = schedule.curve.tranches.filter(
+    (tranche) => Number(tranche.time) <= now
+  );
+  return {
+    tranches: passed.length,
+    amount: passed.reduce(
+      (sum, tranche) => sum + BigInt(tranche.amount),
+      BigInt(schedule.cliffAmount ?? 0n)
+    )
+  };
 };
 
 /** How many releases an entry has, which is what its gas grows with. */
@@ -486,6 +514,10 @@ const isContract = (address) => {
   }
 };
 
+/** Said until the proposer ticks that tranches in the past vest at creation. */
+export const PAST_UNCONFIRMED =
+  'Some tranches are in the past: they vest the moment the vesting is created and can be claimed at once. Tick the box to confirm it or change their dates.';
+
 /**
  * Everything wrong with one vesting of a batch, each with its kind:
  *
@@ -493,11 +525,18 @@ const isContract = (address) => {
  *               action is used up (create.rs, schedule.rs);
  *   'shape'     mvxvest takes it but mvxsafe never proposes it, because the
  *               card's list would not show what it does: a cliff release on
- *               top of the tranches, or another curve (audit VCD-02);
+ *               top of the tranches, or another curve (audit VCD-02); or a
+ *               tranche more than 400 days in the past, taken for a typing
+ *               mistake;
  *   'contract'  the beneficiary is a contract not known to receive tokens from
  *               contracts: its claim key fails or is stranded (VBD-02);
- *   'past'      a tranche date that has passed: refused in the form, amber on
- *               a card (mvxvest takes it and it vests at once).
+ *   'past'      tranches dated at or before now: mvxvest takes them and they
+ *               vest at creation, claimable at once. Not a mistake: an
+ *               agreement can date a tranche before the vesting is created.
+ *               The form and the builder take them only once the proposer has
+ *               ticked that choice; a card says it in amber, with the amount
+ *               (past tranche dates, 8 Dec 2026). It comes last, with
+ *               `amount` and `tranches`.
  *
  * Shared by the form, the builder and the card, so a batch built by hand is
  * held to the rules the form keeps.
@@ -658,12 +697,26 @@ export const entryIssues = (
       kind: 'shape',
       text: `${row}: its schedule does not start at its first tranche. mvxsafe never proposes this.`
     });
-  const passed = tranches.filter((tranche) => tranche.time <= now);
-  if (passed.length > 0)
+  // A date this far back is a typing mistake, such as a wrong year, rather
+  // than an agreement: it would vest at once.
+  const oldest = tranches.find(
+    (tranche) => tranche.time < now - VESTING_LIMITS.pastSeconds
+  );
+  if (oldest)
+    issues.push({
+      kind: 'shape',
+      text: `${row}: its tranche of ${when(oldest.time)} is more than 400 days in the past, which looks like a typing mistake. mvxsafe never proposes this.`
+    });
+  const atCreation = vestedAtCreation(entry, now);
+  if (atCreation.tranches > 0) {
+    const passed = tranches.slice(0, atCreation.tranches);
     issues.push({
       kind: 'past',
-      text: `${row}: ${passed.length === 1 ? `its tranche of ${when(passed[0].time)} is` : `${passed.length} of its tranches are`} in the past.`
+      text: `${row}: ${passed.length === 1 ? `its tranche of ${when(passed[0].time)} is` : `${passed.length} of its tranches, ${when(passed[0].time)} to ${when(passed[passed.length - 1].time)}, are`} in the past. ${format(atCreation.amount)} vests at creation: its beneficiary can claim it as soon as the vesting is created.`,
+      amount: atCreation.amount,
+      tranches: atCreation.tranches
     });
+  }
   return issues;
 };
 
@@ -682,6 +735,7 @@ export const vestingProblem = ({
   label,
   entries,
   decimals,
+  pastConfirmed = false,
   now = Math.floor(Date.now() / 1000)
 }) => {
   const pinned = vestingContractProblem(pin, facts);
@@ -710,19 +764,22 @@ export const vestingProblem = ({
   if (entries.length > max)
     return `This batch has ${entries.length} vestings; mvxsafe proposes at most ${max} in one transaction${cancelable ? ' when they can be cancelled' : ''}. Split it into several proposals.`;
 
+  let past = false;
   for (const [at, entry] of entries.entries()) {
-    const [first] = entryIssues(entry, at, {
+    const issues = entryIssues(entry, at, {
       safe,
       pin,
       now,
       payableContracts: facts.payableContracts,
       format: (raw) => `${formatRawAmount(raw, decimals)} ${id}`
     });
-    if (first)
-      return first.kind === 'past'
-        ? `${first.text} Every tranche date has to be in the future.`
-        : first.text;
+    const first = issues.find((issue) => issue.kind !== 'past');
+    if (first) return first.text;
+    if (issues.length > 0) past = true;
   }
+  // Tranches in the past vest at creation: taken only as a choice the
+  // proposer made, never by default (past tranche dates, 8 Dec 2026).
+  if (past && pastConfirmed !== true) return PAST_UNCONFIRMED;
 
   const payment = vestingPayment(entries, facts);
   if (

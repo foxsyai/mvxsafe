@@ -49,7 +49,15 @@ what was read on chain at that moment:
     sends a key, a built-in call each. The network allows 100 in a transaction. From a safe in
     mvxvest's shard the safe's own transfer counts too, so 49 with a token fee would be exactly 100;
   - at most 120 tranches each, every one more than zero;
-  - dates in whole seconds, in the future and strictly increasing, the last within 30 years;
+  - dates in whole seconds, strictly increasing, the last within 30 years;
+  - a tranche dated at or before now only as a choice. Since 8 December 2026 mvxsafe takes one,
+    because an agreement can date a tranche before the vesting is created. mvxvest takes it too:
+    it vests at creation, claimable at once. The form then says what each vesting and the batch
+    can claim as soon as it is created. It proposes only once the proposer ticks "Some tranches are
+    in the past. They can be claimed as soon as the vesting is created." The tick stands for
+    exactly those tranches: other rows untick it, as does a date passing before Propose;
+  - no tranche more than 400 days in the past, ticked or not: a date that far back is taken for a
+    typing mistake, such as a wrong year;
   - each schedule starts at its first tranche and ends at its last, with nothing released at a
     cliff on top of the tranches;
   - no beneficiary that is the safe itself, mvxvest or the zero address;
@@ -102,7 +110,11 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     failed carry-out is a refusal: when the safe's call goes through and a later step fails, what
     it sent is gone. The notice and the history say which it was;
   - the safe's balances and whether it can receive the keys;
-  - a tranche date that has passed, in **amber**: it vests at once;
+  - tranches dated in the past, in **amber**, as information: they vest at creation. Worked out
+    when the card is read, the list marks each one "vests at creation" and says what each vesting
+    can claim as soon as it is created. One line says it for the whole batch. A tranche whose
+    date passes before the action is carried out vests at creation too. A tranche more than 400
+    days back is **red**: mvxsafe never proposes it;
   - a batch that cannot be cancelled, in **amber**;
   - in **red**, every rule of the form a batch built by hand breaks: a release at a cliff on top of
     the tranches (also listed as a line of its own), another curve, a label, limit, date or total

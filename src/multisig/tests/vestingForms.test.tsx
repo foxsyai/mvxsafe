@@ -138,10 +138,26 @@ describe('Create vestings', () => {
     ]);
   });
 
-  it('refuses a date in the past before anything reaches the wallet', async () => {
+  // This test once refused any date in the past ("is in the past"). Since the
+  // brief of 8 Dec 2026 (past tranche dates) a recent past date is a choice
+  // the proposer can tick (the tests below), so a date years back is now
+  // refused by the typing-mistake guard instead, ticked or not.
+  it('refuses a date more than 400 days back before anything reaches the wallet, even ticked', async () => {
     await renderVesting();
     rows(`${ALICE}, 2020-05-01, 4`);
-    expect(screen.getByText(/is in the past/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /more than 400 days in the past, which looks like a typing mistake/
+      )
+    ).toBeInTheDocument();
+    expect(propose()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Some tranches are in the past/));
+    expect(
+      screen.getByLabelText(/Some tranches are in the past/)
+    ).toBeChecked();
+    expect(
+      screen.getByText(/more than 400 days in the past/)
+    ).toBeInTheDocument();
     expect(propose()).toBeDisabled();
   });
 
@@ -460,5 +476,127 @@ describe('the holdings', () => {
     );
     await act(async () => undefined);
     expect(readHeldCancelKeys).not.toHaveBeenCalled();
+  });
+});
+
+// Past tranche dates (brief of 8 Dec 2026): an agreement can date a tranche
+// before the vesting is created. The form takes it as an explicit choice: it
+// says what each vesting and the batch can claim at once, and Propose waits
+// for a tick that stands for exactly those tranches.
+describe('Create vestings with tranches in the past', () => {
+  const DAY = 86400;
+  const today = Math.floor(Date.now() / 1000 / DAY) * DAY;
+  /** A day as the rows take it: midnight UTC, `offset` days from today's. */
+  const day = (offset: number) =>
+    new Date((today + offset * DAY) * 1000).toISOString().slice(0, 10);
+  const pastRows = [
+    `${ALICE}, ${day(-30)}, 4`,
+    `${ALICE}, ${day(200)}, 6`,
+    `${BOB}, ${day(-60)}, 1`,
+    `${BOB}, ${day(-30)}, 2`,
+    `${BOB}, ${day(200)}, 3`
+  ].join('\n');
+  const tick = () => screen.getByLabelText(/Some tranches are in the past/);
+
+  it('says what each vesting and the batch can claim at once, and proposes only once ticked', async () => {
+    await renderVesting();
+    rows(pastRows);
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 4 FOXSY-5d5f3e (1 tranche)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 3 FOXSY-5d5f3e (2 tranches)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created, in all: 7 FOXSY-5d5f3e (3 tranches of 2 vestings)'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('(vests at creation)')).toHaveLength(3);
+    expect(tick()).not.toBeChecked();
+    expect(screen.getByText(/Tick the box to confirm it/)).toBeInTheDocument();
+    expect(propose()).toBeDisabled();
+
+    fireEvent.click(tick());
+    expect(screen.queryByText(/Tick the box/)).not.toBeInTheDocument();
+    expect(propose()).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(propose());
+    });
+    expect(proposeVestings).toHaveBeenCalledTimes(1);
+    const [, , input] = (proposeVestings as jest.Mock).mock.calls[0];
+    expect(input.pastConfirmed).toBe(true);
+    expect(input.entries).toEqual([
+      {
+        beneficiary: ALICE,
+        schedule: trancheSchedule([
+          { time: today - 30 * DAY, amount: 4n * UNIT },
+          { time: today + 200 * DAY, amount: 6n * UNIT }
+        ])
+      },
+      {
+        beneficiary: BOB,
+        schedule: trancheSchedule([
+          { time: today - 60 * DAY, amount: UNIT },
+          { time: today - 30 * DAY, amount: 2n * UNIT },
+          { time: today + 200 * DAY, amount: 3n * UNIT }
+        ])
+      }
+    ]);
+  });
+
+  it('a tick stands only for the tranches it was given: other rows untick it', async () => {
+    await renderVesting();
+    rows(pastRows);
+    fireEvent.click(tick());
+    expect(propose()).toBeEnabled();
+    rows(`${pastRows}\n${BOB}, ${day(-10)}, 1`);
+    expect(tick()).not.toBeChecked();
+    expect(propose()).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 4 FOXSY-5d5f3e (3 tranches)'
+      )
+    ).toBeInTheDocument();
+    // All in the future: no box at all, and nothing to tick.
+    rows(`${ALICE}, ${day(200)}, 6`);
+    expect(screen.queryByLabelText(/Some tranches are in the past/)).toBeNull();
+    expect(screen.queryByText('(vests at creation)')).toBeNull();
+    expect(propose()).toBeEnabled();
+  });
+
+  it('asks again when a tranche date passes between the form and Propose', async () => {
+    const soon = Date.UTC(year, 4, 1) / 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue((soon - 10) * 1000);
+    try {
+      await renderVesting();
+      rows(
+        [`${ALICE}, ${year}-05-01, 4`, `${ALICE}, ${year}-11-01, 6`].join('\n')
+      );
+      expect(
+        screen.queryByLabelText(/Some tranches are in the past/)
+      ).toBeNull();
+      expect(propose()).toBeEnabled();
+      clock.mockReturnValue((soon + 10) * 1000);
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      expect(proposeVestings).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(/A tranche date has passed since this was shown/)
+      ).toBeInTheDocument();
+      expect(tick()).not.toBeChecked();
+      expect(
+        screen.getByText(
+          'Claimable as soon as it is created: 4 FOXSY-5d5f3e (1 tranche)'
+        )
+      ).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

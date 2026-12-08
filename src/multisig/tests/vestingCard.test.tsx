@@ -267,7 +267,12 @@ describe('a batch to the pinned mvxvest', () => {
     );
   });
 
-  it('amber when a tranche date has passed by the time it is signed', async () => {
+  // Still amber, now with what can be claimed at once: since the brief of
+  // 8 Dec 2026 (past tranche dates) a tranche in the past is a choice the
+  // proposer ticked, not a mistake, and the card says what it means for every
+  // co-signer. The old words ("is in the past. What it releases vests the
+  // moment") became one line for the whole batch.
+  it('amber when a tranche date has passed by the time it is signed, with what can be claimed at once', async () => {
     const soon = [
       {
         beneficiary: ALICE,
@@ -277,8 +282,15 @@ describe('a batch to the pinned mvxvest', () => {
     const action = actionOf(await batch({ entries: soon }));
     const later = jest.spyOn(Date, 'now').mockReturnValue((NOW + 3600) * 1000);
     try {
-      expect(texts((await inspectAction(action, SAFE)).checks)).toMatch(
-        /is in the past\. What it releases vests the moment/
+      const { checks } = await inspectAction(action, SAFE);
+      expect(red(checks)).toEqual([]);
+      const line = checks.filter((check) =>
+        /^Vests at creation/.test(check.text)
+      );
+      expect(line).toHaveLength(1);
+      expect(line[0].tone).toBe('warn');
+      expect(line[0].text).toMatch(
+        /^Vests at creation: 1 tranche of 1 vesting is dated at or before .* UTC, when this card was read\. 1 FOXSY-5d5f3e in all can be claimed by its beneficiary as soon as this is carried out/
       );
     } finally {
       later.mockRestore();
@@ -635,5 +647,154 @@ describe('the card', () => {
     const firstDate = `${new Date(FIRST * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
     expect(screen.getAllByText(`${firstDate}:`)).toHaveLength(2);
     expect(screen.getByText(/2 vestings of/)).toBeInTheDocument();
+  });
+});
+
+// Past tranche dates (brief of 8 Dec 2026): a batch proposed with tranches in
+// the past, as the form now allows once ticked. Every co-signer sees which
+// tranches vest at creation, and how much each vesting and the batch can claim
+// at once, worked out when the card is read. Information in amber, never red.
+describe('a batch with tranches in the past', () => {
+  const SIX = 182 * DAY;
+  const pastEntries = [
+    {
+      beneficiary: ALICE,
+      schedule: trancheSchedule([
+        { time: NOW - 29 * DAY, amount: 4n * UNIT },
+        { time: NOW - 29 * DAY + SIX, amount: 6n * UNIT }
+      ])
+    },
+    {
+      beneficiary: BOB,
+      schedule: trancheSchedule(
+        Array.from({ length: 6 }, (_, at) => ({
+          time: NOW - 60 * DAY + at * 30 * DAY,
+          amount: BigInt(at + 1) * UNIT
+        }))
+      )
+    },
+    {
+      beneficiary: CAROL,
+      schedule: trancheSchedule([{ time: NOW + 30 * DAY, amount: 5n * UNIT }])
+    }
+  ];
+  const pastBatch = () =>
+    batch({ entries: pastEntries, now: NOW, pastConfirmed: true });
+  const renderCard = (inspection: Awaited<ReturnType<typeof inspectAction>>) =>
+    render(
+      <ActionChecks
+        action={{
+          actionId: 5,
+          description: '',
+          checks: inspection.checks,
+          vesting: inspection.vesting,
+          perform: inspection.perform,
+          signerCount: 0,
+          signers: [],
+          formerSigners: [],
+          quorumReached: false
+        }}
+        showGas={false}
+        gasText={undefined}
+        onGasText={() => undefined}
+      />
+    );
+  const viewedAt = (seconds: number) =>
+    jest.spyOn(Date, 'now').mockReturnValue(seconds * 1000);
+
+  it('is proposed only once ticked', async () => {
+    await expect(batch({ entries: pastEntries, now: NOW })).rejects.toThrow(
+      /Tick the box/
+    );
+  });
+
+  it('says once, in amber, what the batch can claim at once, and nothing is red', async () => {
+    const action = actionOf(await pastBatch());
+    const viewed = viewedAt(NOW);
+    try {
+      const { checks } = await inspectAction(action, SAFE);
+      expect(red(checks)).toEqual([]);
+      const lines = checks.filter((check) =>
+        /vests? at creation/i.test(check.text)
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0].tone).toBe('warn');
+      // 4 for the first vesting, 1 + 2 + 3 for the second (its tranches of
+      // -60, -30 and 0 days: the one dated this very second vests too).
+      expect(lines[0].text).toMatch(
+        /4 tranches of 2 vestings are dated at or before .* when this card was read\. 10 FOXSY-5d5f3e in all can be claimed by their beneficiaries as soon as this is carried out; each vesting's share is listed above\. A tranche whose date passes before it is carried out vests at creation too\./
+      );
+    } finally {
+      viewed.mockRestore();
+    }
+  });
+
+  it('lists each vesting with its share and marks every tranche that vests at creation', async () => {
+    const action = actionOf(await pastBatch());
+    const viewed = viewedAt(NOW);
+    try {
+      renderCard(await inspectAction(action, SAFE));
+    } finally {
+      viewed.mockRestore();
+    }
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created, in all: 10 FOXSY-5d5f3e (4 tranches of 2 vestings)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 4 FOXSY-5d5f3e (1 tranche)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 6 FOXSY-5d5f3e (3 tranches)'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('(vests at creation)')).toHaveLength(4);
+    // The third vesting is all in the future: no share line for it.
+    expect(
+      screen.getAllByText(/^Claimable as soon as it is created:/)
+    ).toHaveLength(2);
+  });
+
+  it('works the amount out when the card is read, not when it was proposed', async () => {
+    const action = actionOf(await pastBatch());
+    const later = viewedAt(NOW + 31 * DAY);
+    try {
+      const { checks } = await inspectAction(action, SAFE);
+      // A month on, one more tranche of the second vesting (4) and the third
+      // vesting's only one (5) have passed too.
+      expect(texts(checks)).toMatch(
+        /6 tranches of 3 vestings .* 19 FOXSY-5d5f3e in all can be claimed/
+      );
+    } finally {
+      later.mockRestore();
+    }
+  });
+
+  it('red when a tranche is more than 400 days back: mvxsafe never proposes that', async () => {
+    const old = [
+      {
+        beneficiary: ALICE,
+        schedule: trancheSchedule([
+          { time: NOW - 401 * DAY, amount: UNIT },
+          { time: NOW + DAY, amount: UNIT }
+        ])
+      }
+    ];
+    // Built while that date was still within the limit, then read today.
+    const action = actionOf(
+      await batch({ entries: old, now: NOW - 2 * DAY, pastConfirmed: true })
+    );
+    const viewed = viewedAt(NOW);
+    try {
+      expect(texts(red((await inspectAction(action, SAFE)).checks))).toMatch(
+        /more than 400 days in the past, which looks like a typing mistake\. mvxsafe never proposes this\. Do not sign it\./
+      );
+    } finally {
+      viewed.mockRestore();
+    }
   });
 });
