@@ -605,6 +605,39 @@ describe('Create vestings with tranches in the past', () => {
       expect(propose()).toBeEnabled();
     });
 
+    const APART =
+      /This computer's clock and the network's differ by more than a day/;
+    const UNREAD = /The network's clock could not be read/;
+
+    it('clocks more than a day apart: nothing is proposed', async () => {
+      await openWith(today + 3 * DAY);
+      expect(screen.getByText(APART)).toBeInTheDocument();
+      expect(propose()).toBeDisabled();
+    });
+
+    // Re-review of PR #48: a first clock read that failed, then clocks found
+    // a day apart by the read at Propose.
+    it('a clock unread is said in amber, and clocks found apart at Propose refuse the batch', async () => {
+      const facts = jest.requireMock('multisig/vestingReads')
+        .readVestingFacts as jest.Mock;
+      await openWith(0);
+      expect(screen.getByText(UNREAD)).toBeInTheDocument();
+      expect(propose()).toBeEnabled();
+      network.apiFresh = async (path: string) =>
+        path.startsWith('/blocks')
+          ? [{ timestamp: today + 3 * DAY }]
+          : plainFresh(path);
+      facts.mockImplementationOnce(async () => {
+        await readNetworkClock();
+        return mockFacts.current;
+      });
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      expect(proposeVestings).not.toHaveBeenCalled();
+      expect(screen.getAllByText(APART).length).toBeGreaterThan(0);
+    });
+
     it('a date the network has passed vests at creation, and the builder is given its second', async () => {
       await openWith(today + DAY + 3600);
       expect(screen.getAllByText('(vests at creation)')).toHaveLength(1);
