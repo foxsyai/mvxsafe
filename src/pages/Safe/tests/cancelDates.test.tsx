@@ -336,4 +336,33 @@ describe('a cancel card on the screen while a tranche date passes', () => {
     // Asked on the card that says 6 comes back, not 0.
     expect(mockAsked).toEqual([false]);
   });
+
+  // Fourth review of PR #50: the clock lost by a form's read after a sleep,
+  // with no card worked out since.
+  it("a press after the network's clock was lost elsewhere sends nothing and says why", async () => {
+    mockChain.stamp = BEFORE;
+    (readVestingFacts as jest.Mock).mockImplementation(async () => {
+      await readNetworkClock();
+      return mockFacts;
+    });
+    // This computer is three hours behind the network.
+    await openAt(BEFORE - 3 * 3600);
+    expect(says(`6 ${TOKEN} not yet vested comes back to this safe`)).toBe(
+      true
+    );
+    // It sleeps two hours; on waking a form reads the clock and fails.
+    jest.setSystemTime((BEFORE - 3600) * 1000);
+    mockChain.stamp = 0;
+    await act(async () => {
+      await readNetworkClock();
+    });
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(signAction).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/This computer's clock moved since this card was worked/)
+    ).toBeInTheDocument();
+    expect(says("The network's clock could not be read")).toBe(true);
+    expect(button('Sign')).toBeDisabled();
+  });
 });

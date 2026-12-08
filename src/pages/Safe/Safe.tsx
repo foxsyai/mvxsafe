@@ -593,7 +593,13 @@ const SafeView = ({ address }: { address: string }) => {
     const answer = cardChecks[id];
     // The second the card is judged on cannot be trusted until the network's
     // clock has been read again (review of PR #48).
-    if (answer?.at && clockJumped()) {
+    // Nor when the card, worked out now, would be held: the network's clock
+    // was lost by another read (a form's, after a sleep) and this card was
+    // not worked out since (review of PR #50).
+    if (
+      answer?.at &&
+      (clockJumped() || (!answer.hold && workedOut(answer).hold))
+    ) {
       setDatePassed((known) => ({ ...known, [id]: 'clock' }));
       clockAgain();
       return;
