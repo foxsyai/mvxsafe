@@ -360,7 +360,7 @@ describe('a cancel card on the screen while a tranche date passes', () => {
     await settle(0);
     expect(signAction).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/This computer's clock moved since this card was worked/)
+      screen.getByText(/Nothing was sent: worked out again at this moment/)
     ).toBeInTheDocument();
     expect(says("The network's clock could not be read")).toBe(true);
     expect(button('Sign')).toBeDisabled();

@@ -117,9 +117,10 @@ const SafeView = ({ address }: { address: string }) => {
   // since they were worked out: they are worked out again first (PTD-03,
   // review of PR #47; VEST-02).
   // Why: a date passed or this computer's clock moved (it slept or was set)
-  // and the network's is read again first (review of PR #48).
+  // and the network's is read again first (review of PR #48). 'held': the
+  // card worked out now would be held (review of PR #50).
   const [datePassed, setDatePassed] = useState<
-    Record<number, '' | 'date' | 'clock'>
+    Record<number, '' | 'date' | 'clock' | 'held'>
   >({});
   // Cards whose checks threw while drawn, with the answer they threw on: Sign
   // and Carry it out stay held until the card is read again (VEST-01).
@@ -596,11 +597,13 @@ const SafeView = ({ address }: { address: string }) => {
     // Nor when the card, worked out now, would be held: the network's clock
     // was lost by another read (a form's, after a sleep) and this card was
     // not worked out since (review of PR #50).
-    if (
-      answer?.at &&
-      (clockJumped() || (!answer.hold && workedOut(answer).hold))
-    ) {
+    if (answer?.at && clockJumped()) {
       setDatePassed((known) => ({ ...known, [id]: 'clock' }));
+      clockAgain();
+      return;
+    }
+    if (answer?.at && !answer.hold && workedOut(answer).hold) {
+      setDatePassed((known) => ({ ...known, [id]: 'held' }));
       clockAgain();
       return;
     }
@@ -933,6 +936,13 @@ const SafeView = ({ address }: { address: string }) => {
             This computer's clock moved since this card was worked out: it slept
             or its time was set. Nothing was sent. The network's clock is read
             again and the card worked out on it: check it, then press again.
+          </p>
+        )}
+        {datePassed[action.actionId] === 'held' && (
+          <p className='mt-2 text-xs text-[#FBBF24]'>
+            Nothing was sent: worked out again at this moment, this card cannot
+            be signed. The network's clock is read again; the red line on the
+            card says what is wrong.
           </p>
         )}
         {datePassed[action.actionId] === 'date' && (
