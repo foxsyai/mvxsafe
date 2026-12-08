@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Info, Tip } from 'components/Info';
 import { VestingDetails } from 'components/Pending/VestingDetails';
 import { proposeVestings } from 'multisig/actions';
-import { nowSeconds } from 'multisig/clock';
+import { clockDoubt, nowSeconds } from 'multisig/clock';
 import { formatUnits } from 'multisig/describe';
 import { feeOf } from 'multisig/gas';
 import { forget } from 'multisig/network';
@@ -161,8 +161,15 @@ export const VestingForm = ({
   const pastKey = pastKeyOf(entries, now, tokenId);
   const pastConfirmed = pastKey !== '' && pastTicked === pastKey;
   const factsNow = facts ? { ...facts, payableContracts } : null;
+  // What vests at creation cannot be said on clocks a day apart (review of
+  // PR #48): nothing is proposed on them.
+  const clockProblem =
+    clockDoubt() === 'apart'
+      ? "This computer's clock and the network's differ by more than a day, so what vests at creation cannot be said. Set this computer's clock, then load this page again."
+      : '';
   const problem =
     parsed.problem ||
+    clockProblem ||
     (factsNow && entries.length > 0
       ? vestingProblem({
           pin,

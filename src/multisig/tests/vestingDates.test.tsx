@@ -313,6 +313,31 @@ describe("a computer whose clock is behind the network's (VEST-04)", () => {
     );
   });
 
+  it('clocks more than a day apart: said in red, and Sign and Carry it out held', async () => {
+    at(FIRST - 2 * DAY);
+    mockChain.stamp = FIRST + 3600;
+    const card = await inspectAction(handBuilt([tranches], 10n * UNIT), SAFE);
+    expect(texts(card.checks).join('\n')).toMatch(
+      /This computer's clock and the network's differ by more than a day/
+    );
+    expect(card.hold).toBe(true);
+    // Worked out again, it still holds.
+    expect(card.at!(FIRST - 2 * DAY + 60).hold).toBe(true);
+  });
+
+  it('a network clock that could not be read is said in amber', async () => {
+    at(FIRST - 2 * 3600);
+    mockChain.stamp = 0;
+    const card = await inspectAction(handBuilt([tranches], 10n * UNIT), SAFE);
+    expect(texts(card.checks).join('\n')).toMatch(
+      /The network's clock could not be read/
+    );
+    expect(
+      card.checks.find((check) => /could not be read/.test(check.text))?.tone
+    ).toBe('warn');
+    expect(card.hold).toBeUndefined();
+  });
+
   it('control: clocks that agree say nothing of a clock', async () => {
     at(FIRST - 2 * 3600);
     mockChain.stamp = FIRST - 2 * 3600 - 3;

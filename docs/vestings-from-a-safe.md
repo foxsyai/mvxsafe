@@ -127,7 +127,10 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
   - the clock: mvxvest goes by the time of the block that creates the vesting. The form and the
     card judge the dates on the later of this computer's clock and the network's, read from its
     latest block (believed up to a day ahead). A computer more than a minute behind is told so on
-    the card, in **amber**;
+    the card, in **amber**. So is a network clock that could not be read. Clocks more than a day
+    apart are **red**: Sign, Carry it out and Propose are held. A computer that slept or had its
+    clock set while the page was open reads the network's clock again before a press goes through
+    and when the page is shown again;
   - a batch that cannot be cancelled, in **amber**;
   - in **red**, every rule of the form a batch built by hand breaks: a release at a cliff on top of
     the tranches (also listed as a line of its own), another curve, a label, limit, date or total

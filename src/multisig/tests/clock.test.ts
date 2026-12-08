@@ -8,6 +8,8 @@ jest.mock('multisig/network', () => ({
   })
 }));
 import {
+  clockDoubt,
+  clockJumped,
   networkAhead,
   nowSeconds,
   readNetworkClock,
@@ -50,14 +52,50 @@ describe('the clock the vestings are judged on', () => {
     expect(networkAhead()).toBe(0);
   });
 
-  it('does not take more than a day ahead on the API word', async () => {
+  it('does not take more than a day ahead on the API word, and says the clocks are apart', async () => {
     mockChain.stamp = LOCAL + 86400 + 1;
     await readNetworkClock();
     expect(nowSeconds()).toBe(LOCAL);
+    expect(clockDoubt()).toBe('apart');
     jest.advanceTimersByTime(61 * 1000);
     mockChain.stamp = LOCAL + 61 + 86400;
     await readNetworkClock();
     expect(networkAhead()).toBe(86400);
+    expect(clockDoubt()).toBe('');
+  });
+
+  it('says the clocks are apart when this computer is more than a day ahead', async () => {
+    mockChain.stamp = LOCAL - 86400 - 5;
+    await readNetworkClock();
+    expect(nowSeconds()).toBe(LOCAL);
+    expect(clockDoubt()).toBe('apart');
+  });
+
+  it('says when the network clock could not be read, and not before it was asked', async () => {
+    expect(clockDoubt()).toBe('');
+    mockChain.fail = true;
+    await readNetworkClock();
+    expect(clockDoubt()).toBe('unread');
+    // Asked again at the next read, not a minute later.
+    mockChain.fail = false;
+    mockChain.stamp = LOCAL + HOUR;
+    await readNetworkClock();
+    expect(clockDoubt()).toBe('');
+    expect(networkAhead()).toBe(HOUR);
+  });
+
+  it('knows when this computer slept or was set, and trusts no old clock after a failed read then', async () => {
+    mockChain.stamp = LOCAL + 3 * HOUR;
+    await readNetworkClock();
+    expect(clockJumped()).toBe(false);
+    // Two hours of sleep: the steady clock stood still, this one did not.
+    jest.setSystemTime((LOCAL + 2 * HOUR) * 1000);
+    expect(clockJumped()).toBe(true);
+    mockChain.fail = true;
+    await readNetworkClock();
+    expect(clockJumped()).toBe(false);
+    expect(nowSeconds()).toBe(LOCAL + 2 * HOUR);
+    expect(clockDoubt()).toBe('unread');
   });
 
   it('a read that fails leaves the last clock known, and never throws', async () => {
@@ -67,6 +105,7 @@ describe('the clock the vestings are judged on', () => {
     mockChain.fail = true;
     await expect(readNetworkClock()).resolves.toBeUndefined();
     expect(networkAhead()).toBe(HOUR);
+    expect(clockDoubt()).toBe('');
   });
 
   it('is read at most once a minute, and at once when this computer is set', async () => {

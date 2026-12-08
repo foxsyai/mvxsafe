@@ -6,7 +6,7 @@
 // cancel what goes to the beneficiary and what comes back to the safe.
 
 import { Address } from '@multiversx/sdk-core';
-import { networkAhead, nowSeconds } from './clock';
+import { clockDoubt, networkAhead, nowSeconds } from './clock';
 import { formatUnits, readTokenMeta, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
@@ -76,6 +76,8 @@ export interface VestingInspection {
    * read, so a date that passes needs no new read (VEST-03).
    */
   at?: (now: number) => VestingInspection;
+  /** Sign and Carry it out are held: what vests at creation cannot be said. */
+  hold?: boolean;
 }
 
 const when = utcMinute;
@@ -420,10 +422,25 @@ export const inspectVesting = async (
           `Vests at creation, as of ${when(now)} when this card was worked out: ${releasesOf(past.tranches, past.cliffs, past.curves)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'}. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
         )
       );
-    // mvxvest goes by the block's time. A computer that is behind is told so,
-    // and the dates are judged on the network's clock (VEST-04).
+    // mvxvest goes by the block's time. A computer that is behind is told so
+    // and the dates are judged on the network's clock (VEST-04). Clocks a day
+    // apart and a network clock that could not be read are said too (review
+    // of PR #48).
+    const doubt = clockDoubt();
     const behind = networkAhead();
-    if (behind >= 60)
+    if (doubt === 'apart')
+      checks.push(
+        bad(
+          "This computer's clock and the network's differ by more than a day: what vests at creation cannot be said here. Set this computer's clock, then load this page again."
+        )
+      );
+    else if (doubt === 'unread')
+      checks.push(
+        warn(
+          "The network's clock could not be read: the dates on this card are judged on this computer's clock alone."
+        )
+      );
+    else if (behind >= 60)
       checks.push(
         warn(
           `This computer's clock is ${behind >= 7200 ? `${Math.round(behind / 3600)} hours` : `${Math.round(behind / 60)} minute${Math.round(behind / 60) === 1 ? '' : 's'}`} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
@@ -460,7 +477,8 @@ export const inspectVesting = async (
           expected.tokenFee > 0n || expected.egldFee > 0n || paidEgld > 0n,
         actionBytes
       }),
-      at: judge
+      at: judge,
+      ...(doubt === 'apart' ? { hold: true } : {})
     };
   };
   return judge(readAt ?? nowSeconds());

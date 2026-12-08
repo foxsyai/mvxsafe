@@ -901,8 +901,8 @@ export const inspectCall = async (
       text: `A call to ${contract} needs about ${(Number(perform.need) / 1e6).toLocaleString('en-US')}M gas where it runs, so carrying this out is given that contract's default, ${perform.gasLimit.toLocaleString('en-US')}. With much less it runs out and the action is used up.`
     });
   }
-  const hold = held ? { hold: true } : {};
-  if (!vesting?.details) return { checks, perform, ...hold };
+  if (!vesting?.details)
+    return { checks, perform, ...(held ? { hold: true } : {}) };
   // A batch's own lines are the only ones that change with the time.
   const before = checks.slice(0, vestingFrom);
   const after = checks.slice(vestingFrom + vesting.checks.length);
@@ -912,7 +912,7 @@ export const inspectCall = async (
       checks: [...before, ...part.checks, ...after],
       perform,
       vesting: part.details,
-      ...hold,
+      ...(held || part.hold ? { hold: true } : {}),
       ...(again ? { at: (now: number) => composed(again(now)) } : {})
     };
   };

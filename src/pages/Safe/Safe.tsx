@@ -22,12 +22,12 @@ import {
   signAction,
   unsignAction
 } from 'multisig/actions';
-import { nowSeconds } from 'multisig/clock';
+import { clockJumped, nowSeconds, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
   FAILED_PERFORM_WORDS
 } from 'multisig/failedPerform';
-import type { Inspection } from 'multisig/inspect';
+import { Inspection, uncheckedAction } from 'multisig/inspect';
 import {
   actionIdInData,
   MULTISIG_CODE_HASH,
@@ -116,7 +116,11 @@ const SafeView = ({ address }: { address: string }) => {
   // Cards whose Sign or Carry it out was held because a date on them passed
   // since they were worked out: they are worked out again first (PTD-03,
   // review of PR #47; VEST-02).
-  const [datePassed, setDatePassed] = useState<Record<number, boolean>>({});
+  // Why: a date passed or this computer's clock moved (it slept or was set)
+  // and the network's is read again first (review of PR #48).
+  const [datePassed, setDatePassed] = useState<
+    Record<number, '' | 'date' | 'clock'>
+  >({});
   // Cards whose checks threw while drawn, with the answer they threw on: Sign
   // and Carry it out stay held until the card is read again (VEST-01).
   const [broken, setBroken] = useState<Record<number, Inspection | null>>({});
@@ -497,13 +501,48 @@ const SafeView = ({ address }: { address: string }) => {
   // of 8 Dec 2026). By itself at most every ten seconds a card; a press is held
   // whenever the card no longer says what would vest (VEST-02).
   const redrawnAt = useRef(new Map<number, number>());
+  // Worked out again outside any card's boundary: a throw here leaves the
+  // card unchecked, with Sign held and Check again offered, rather than the
+  // page blank (review of PR #48).
+  const workedOut = (answer: Inspection) => {
+    try {
+      return answer.at!(nowSeconds());
+    } catch {
+      return uncheckedAction();
+    }
+  };
   const redraw = (id: number) => {
     redrawnAt.current.set(id, Date.now());
     setCardChecks((known) => {
       const answer = known[id];
-      return answer?.at ? { ...known, [id]: answer.at(nowSeconds()) } : known;
+      return answer?.at ? { ...known, [id]: workedOut(answer) } : known;
     });
   };
+  // This computer slept or its clock was set while the page was open: the
+  // network's clock is read again and every card worked out on it.
+  const clockAgain = async () => {
+    await readNetworkClock();
+    if (!alive.current) return;
+    setCardChecks((known) => {
+      const next = { ...known };
+      for (const [id, answer] of Object.entries(known))
+        if (answer.at) {
+          redrawnAt.current.set(Number(id), Date.now());
+          next[Number(id)] = workedOut(answer);
+        }
+      return next;
+    });
+  };
+  const clockAgainRef = useRef(clockAgain);
+  clockAgainRef.current = clockAgain;
+  useEffect(() => {
+    const shown = () => {
+      if (document.visibilityState === 'visible' && clockJumped())
+        clockAgainRef.current();
+    };
+    document.addEventListener('visibilitychange', shown);
+    return () => document.removeEventListener('visibilitychange', shown);
+  }, []);
   useEffect(() => {
     const last = redrawnAt.current;
     // Only the cards on the page: one carried out or discarded keeps its
@@ -549,13 +588,20 @@ const SafeView = ({ address }: { address: string }) => {
     const id = listed.actionId;
     if (brokenCard(id)) return;
     const answer = cardChecks[id];
+    // The second the card is judged on cannot be trusted until the network's
+    // clock has been read again (review of PR #48).
+    if (answer?.at && clockJumped()) {
+      setDatePassed((known) => ({ ...known, [id]: 'clock' }));
+      clockAgain();
+      return;
+    }
     if (outOfDate(answer?.vesting, nowSeconds())) {
-      setDatePassed((known) => ({ ...known, [id]: true }));
+      setDatePassed((known) => ({ ...known, [id]: 'date' }));
       if (answer?.at) redraw(id);
       else checkCardAgain(listed);
       return;
     }
-    setDatePassed((known) => ({ ...known, [id]: false }));
+    setDatePassed((known) => ({ ...known, [id]: '' }));
     run(id, work);
   };
 
@@ -873,7 +919,14 @@ const SafeView = ({ address }: { address: string }) => {
           />
         </CardBoundary>
 
-        {datePassed[action.actionId] && (
+        {datePassed[action.actionId] === 'clock' && (
+          <p className='mt-2 text-xs text-[#FBBF24]'>
+            This computer's clock moved since this card was worked out: it slept
+            or its time was set. Nothing was sent. The network's clock is read
+            again and the card worked out on it: check it, then press again.
+          </p>
+        )}
+        {datePassed[action.actionId] === 'date' && (
           <p className='mt-2 text-xs text-[#FBBF24]'>
             What vests at creation has changed since this card was worked out,
             so nothing was sent and it has been worked out again. Check it, then

@@ -284,6 +284,30 @@ describe('a card on the screen while a tranche date passes', () => {
     expect(mockAsked).toEqual([true]);
   });
 
+  // Review of PR #48: a card worked out again at a date is worked out by the
+  // page, outside any card's boundary. A throw there leaves that card
+  // unchecked, with Sign held and Check again offered, not the page blank.
+  it('a card whose working-out throws at its date is left unchecked, the page up', async () => {
+    const actual = jest.requireActual('multisig/inspect');
+    (inspectAction as jest.Mock).mockImplementationOnce(
+      async (...args: unknown[]) => ({
+        ...(await actual.inspectAction(...args)),
+        at: () => {
+          throw new Error('cannot work it out');
+        }
+      })
+    );
+    await openAt(BEFORE);
+    expect(button('Sign')).toBeEnabled();
+    await settle((MIDNIGHT + 2 - BEFORE) * 1000);
+    expect(screen.getAllByText(SENTENCE).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/The checks of this action could not be run/)
+    ).toBeInTheDocument();
+    expect(button('Sign')).toBeDisabled();
+    expect(screen.getByText('Check again')).toBeInTheDocument();
+  });
+
   it('a card with no date to come sets no timer and holds no press', async () => {
     await openAt(MIDNIGHT + 183 * DAY);
     // Every tranche has passed: nothing on it changes any more.
