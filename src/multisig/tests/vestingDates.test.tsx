@@ -320,6 +320,10 @@ describe("a computer whose clock is behind the network's (VEST-04)", () => {
     expect(texts(card.checks).join('\n')).toMatch(
       /This computer's clock and the network's differ by more than a day/
     );
+    // Either clock can be the wrong one (audit of 8 Dec 2026).
+    expect(texts(card.checks).join('\n')).toMatch(
+      /what vests at creation cannot be said here\. Check this computer's clock and set it if it is wrong, then load this page again\. If it is right, the time the MultiversX API gives is off: try again later\./
+    );
     expect(card.hold).toBe(true);
     // Worked out again, it still holds.
     expect(card.at!(FIRST - 2 * DAY + 60).hold).toBe(true);

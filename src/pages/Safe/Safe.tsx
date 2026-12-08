@@ -493,10 +493,11 @@ const SafeView = ({ address }: { address: string }) => {
     }
   };
 
-  // What vests at creation is said as of the second a card was worked out.
-  // When a date on one of its vestings passes, the card is worked out again
-  // from the batch it already holds, with no read: only the clock has changed
-  // (PTD-03, review of PR #47). Reading it again cost five queries of mvxvest a
+  // What vests at creation (or what a cancel pays back) is said as of the
+  // second a card was worked out. When a date on one of its vestings passes,
+  // the card is worked out again from what it already read, with no read: only
+  // the clock has changed (PTD-03, review of PR #47; cancel cards since the
+  // audit of 8 Dec 2026). Reading it again cost five queries of mvxvest a
   // card and a date: twenty cards made a hundred a minute (VEST-03, audit
   // of 8 Dec 2026). By itself at most every ten seconds a card; a press is held
   // whenever the card no longer says what would vest (VEST-02).
@@ -583,7 +584,8 @@ const SafeView = ({ address }: { address: string }) => {
     id in broken && broken[id] === (cardChecks[id] ?? null);
 
   // Sign and Carry it out: the wallet is asked only on a card that says what
-  // vests at creation now, whatever its curve (VEST-02).
+  // has vested now, whatever its curve (VEST-02): what vests at creation for a
+  // batch, what stays and what comes back for a cancel.
   const press = (listed: PendingAction, work: () => Promise<unknown>) => {
     const id = listed.actionId;
     if (brokenCard(id)) return;
@@ -928,9 +930,11 @@ const SafeView = ({ address }: { address: string }) => {
         )}
         {datePassed[action.actionId] === 'date' && (
           <p className='mt-2 text-xs text-[#FBBF24]'>
-            What vests at creation has changed since this card was worked out,
-            so nothing was sent and it has been worked out again. Check it, then
-            press again.
+            {answer?.vesting?.kind === 'cancel'
+              ? 'What this cancel pays back'
+              : 'What vests at creation'}{' '}
+            has changed since this card was worked out, so nothing was sent and
+            it has been worked out again. Check it, then press again.
           </p>
         )}
 

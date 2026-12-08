@@ -3,7 +3,9 @@
 // running a release mvxsafe accepts, that it pays exactly what mvxvest wants
 // now (a fee changed since the proposal makes it fail), that the safe holds
 // what it pays and can receive the keys, every vesting it creates, and for a
-// cancel what goes to the beneficiary and what comes back to the safe.
+// cancel what goes to the beneficiary and what comes back to the safe. Both
+// are said as of a second and worked out again from the same reads when a date
+// on them passes (audit of 8 Dec 2026).
 
 import { Address } from '@multiversx/sdk-core';
 import { clockDoubt, networkAhead, nowSeconds } from './clock';
@@ -64,6 +66,11 @@ export type VestingDetails =
         vesting: VestingState | null;
         decimals: number | null;
       }[];
+      /**
+       * When it was worked out, in seconds: what each vesting has vested and
+       * what a cancel then pays back are said as of it.
+       */
+      now?: number;
     };
 
 export interface VestingInspection {
@@ -72,8 +79,9 @@ export interface VestingInspection {
   /** What carrying it out needs where mvxvest runs, before the fifth. */
   need: bigint;
   /**
-   * For a batch: the same checks at another second, worked out from what was
-   * read, so a date that passes needs no new read (VEST-03).
+   * The same checks at another second, worked out from what was read, so a
+   * date that passes needs no new read (VEST-03): for a batch and, since the audit
+   * of 8 Dec 2026, for a cancel.
    */
   at?: (now: number) => VestingInspection;
   /** Sign and Carry it out are held: what vests at creation cannot be said. */
@@ -110,13 +118,26 @@ export const releasesOf = (tranches: number, cliffs: number, curves = 0) => {
 };
 
 /**
- * The second after a card was read at which what vests at creation changes,
- * or null: when it has passed, the card no longer says what is true and is
- * read again before anyone signs on it (PTD-03, review of PR #47).
+ * The vestings whose figures on a card change with the time: a batch's, or
+ * the running ones a cancel stops. A vesting already cancelled stands still.
+ */
+const runningOf = (details?: VestingDetails): VestingEntry[] => {
+  if (!details) return [];
+  if (details.kind === 'create') return details.entries;
+  return details.keys.flatMap(({ vesting }) =>
+    vesting && vesting.cancelledAt === 0 ? [vesting] : []
+  );
+};
+
+/**
+ * The second after a card was worked out at which what it says has vested
+ * changes, or null: when it has passed, the card no longer says what is true
+ * and is worked out again before anyone signs on it (PTD-03, review of PR
+ * #47). A cancel card too, since the audit of 8 Dec 2026.
  */
 export const nextChangeOf = (details?: VestingDetails): number | null =>
-  details?.kind === 'create' && details.now !== undefined
-    ? nextVestingChange(details.entries, details.now)
+  details?.now !== undefined
+    ? nextVestingChange(runningOf(details), details.now)
     : null;
 
 // A linear share is said as of the second the card was worked out: this much
@@ -124,19 +145,20 @@ export const nextChangeOf = (details?: VestingDetails): number | null =>
 const LINEAR_DRIFT_SECONDS = 60;
 
 /**
- * Whether what a batch card says vests at creation is no longer what would at
- * `now`: a tranche, a cliff, a step or the end has passed since the card was
- * worked out or a linear share has grown for more than a minute. Sign and
- * Carry it out are held on such a card until it has been worked out again,
- * whatever the curve (VEST-02, audit of 8 Dec 2026).
+ * Whether what a card says has vested is no longer what would have at `now`:
+ * a tranche, a cliff, a step or the end has passed since the card was worked
+ * out or a linear share has grown for more than a minute. For a batch that is
+ * what vests at creation; for a cancel, what stays the beneficiary's and what
+ * comes back. Sign and Carry it out are held on such a card until it has been
+ * worked out again, whatever the curve (VEST-02, audit of 8 Dec 2026).
  */
 export const outOfDate = (
   details: VestingDetails | undefined,
   now: number
 ): boolean => {
-  if (details?.kind !== 'create' || details.now === undefined) return false;
+  if (details?.now === undefined) return false;
   const then = details.now;
-  return details.entries.some((entry) => {
+  return runningOf(details).some((entry) => {
     const said = vestedAtCreation(entry, then);
     const would = vestedAtCreation(entry, now);
     if (
@@ -162,6 +184,47 @@ const bad = (text: string, advisory = false): Check => ({
 });
 const ok = (text: string): Check => ({ tone: 'ok', text });
 const warn = (text: string): Check => ({ tone: 'warn', text });
+
+/**
+ * What a card says of the clock its dates are judged on. mvxvest goes by the
+ * block's time. A computer that is behind is told so and the dates are judged
+ * on the network's clock (VEST-04). Clocks a day apart and a network clock
+ * that could not be read are said too (review of PR #48); clocks a day apart
+ * hold Sign and Carry it out. Either clock can be the wrong one: the network's
+ * is the latest block as the API gives it.
+ */
+const clockLines = (what: string): { checks: Check[]; hold: boolean } => {
+  const doubt = clockDoubt();
+  const behind = networkAhead();
+  if (doubt === 'apart')
+    return {
+      checks: [
+        bad(
+          `This computer's clock and the network's differ by more than a day: ${what} cannot be said here. Check this computer's clock and set it if it is wrong, then load this page again. If it is right, the time the MultiversX API gives is off: try again later.`
+        )
+      ],
+      hold: true
+    };
+  if (doubt === 'unread')
+    return {
+      checks: [
+        warn(
+          "The network's clock could not be read: the dates on this card are judged on this computer's clock alone."
+        )
+      ],
+      hold: false
+    };
+  if (behind >= 60)
+    return {
+      checks: [
+        warn(
+          `This computer's clock is ${behind >= 7200 ? `${Math.round(behind / 3600)} hours` : `${Math.round(behind / 60)} minute${Math.round(behind / 60) === 1 ? '' : 's'}`} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
+        )
+      ],
+      hold: false
+    };
+  return { checks: [], hold: false };
+};
 
 /** What the call carries besides its data, from the stored action. */
 export interface CallExtras {
@@ -222,7 +285,8 @@ export const inspectVesting = async (
     return { checks, need: 0n };
   }
 
-  if (call.kind === 'cancel') return inspectCancel(call, safe, pin, checks);
+  if (call.kind === 'cancel')
+    return inspectCancel(call, safe, pin, checks, readAt);
 
   const batch = call.batch;
   if ('error' in batch) {
@@ -422,30 +486,8 @@ export const inspectVesting = async (
           `Vests at creation, as of ${when(now)} when this card was worked out: ${releasesOf(past.tranches, past.cliffs, past.curves)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'}. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
         )
       );
-    // mvxvest goes by the block's time. A computer that is behind is told so
-    // and the dates are judged on the network's clock (VEST-04). Clocks a day
-    // apart and a network clock that could not be read are said too (review
-    // of PR #48).
-    const doubt = clockDoubt();
-    const behind = networkAhead();
-    if (doubt === 'apart')
-      checks.push(
-        bad(
-          "This computer's clock and the network's differ by more than a day: what vests at creation cannot be said here. Set this computer's clock, then load this page again."
-        )
-      );
-    else if (doubt === 'unread')
-      checks.push(
-        warn(
-          "The network's clock could not be read: the dates on this card are judged on this computer's clock alone."
-        )
-      );
-    else if (behind >= 60)
-      checks.push(
-        warn(
-          `This computer's clock is ${behind >= 7200 ? `${Math.round(behind / 3600)} hours` : `${Math.round(behind / 60)} minute${Math.round(behind / 60) === 1 ? '' : 's'}`} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
-        )
-      );
+    const clock = clockLines('what vests at creation');
+    checks.push(...clock.checks);
     checks.push(
       batch.cancelable
         ? ok(
@@ -478,7 +520,7 @@ export const inspectVesting = async (
         actionBytes
       }),
       at: judge,
-      ...(doubt === 'apart' ? { hold: true } : {})
+      ...(clock.hold ? { hold: true } : {})
     };
   };
   return judge(readAt ?? nowSeconds());
@@ -491,7 +533,8 @@ const inspectCancel = async (
   call: Extract<VestingCall, { kind: 'cancel' }>,
   safe: string,
   pin: NonNullable<ReturnType<typeof mvxvestFor>>,
-  checks: Check[]
+  checks: Check[],
+  readAt?: number
 ): Promise<VestingInspection> => {
   const facts = await readVestingFacts(pin, safe);
   const contract = vestingContractProblem(pin, facts);
@@ -515,8 +558,17 @@ const inspectCancel = async (
       )
     );
 
-  const keys: Extract<VestingDetails, { kind: 'cancel' }>['keys'] = [];
+  // Each key read once, with the lines that do not change with the time.
+  const read: {
+    identifier: string;
+    vesting: VestingState | null;
+    decimals: number | null;
+    lines: Check[];
+  }[] = [];
   let need = 0n;
+  // mvxvest's own count is the one the card is worked out from at any
+  // second: a vesting it counts otherwise cannot be said here.
+  let miscounted = false;
   // A key is one of a kind: the same key twice fails at carry-out (review of
   // PR #26). Each is read once.
   const times = new Map<string, number>();
@@ -536,17 +588,18 @@ const inspectCancel = async (
     const identifier = keyIdentifier(key.token, key.nonce);
     if (seen.has(identifier)) continue;
     seen.add(identifier);
+    const lines: Check[] = [];
     if (key.token !== pin.cancelKey || key.nonce < 1n) {
-      checks.push(
+      lines.push(
         bad(
           `${visible(identifier)} is not one of mvxvest's cancel keys (${pin.cancelKey}). Do not sign it.`
         )
       );
-      keys.push({ identifier, vesting: null, decimals: null });
+      read.push({ identifier, vesting: null, decimals: null, lines });
       continue;
     }
     if (key.amount !== 1n)
-      checks.push(
+      lines.push(
         bad(
           `It sends ${key.amount} of ${identifier}, where a key is one of a kind. Carried out, it fails.`
         )
@@ -558,7 +611,7 @@ const inspectCancel = async (
       () => false
     );
     if (!held)
-      checks.push(
+      lines.push(
         bad(
           `The safe does not hold ${identifier} now. Carried out, this fails and the action is used up.`,
           true
@@ -568,9 +621,9 @@ const inspectCancel = async (
     const { decimals } = vesting
       ? await readTokenMeta(vesting.token, false)
       : { decimals: null };
-    keys.push({ identifier, vesting, decimals });
+    read.push({ identifier, vesting, decimals, lines });
     if (!vesting) {
-      checks.push(
+      lines.push(
         bad(
           `mvxvest knows no vesting for ${identifier}. Carried out, this fails.`
         )
@@ -586,7 +639,7 @@ const inspectCancel = async (
         : 1
     );
     if (vesting.cancelledAt > 0) {
-      checks.push(
+      lines.push(
         bad(
           `Vesting #${vesting.id} was already cancelled on ${when(vesting.cancelledAt)}. Carried out, this fails and the action is used up.`,
           true
@@ -597,23 +650,64 @@ const inspectCancel = async (
     // A cancel key is a bearer NFT: anyone can create a look-alike vesting and
     // send its key here (audit FIN-CAL-02, 5 Dec 2026).
     if (vesting.creator !== safe)
-      checks.push(
+      lines.push(
         warn(
           `This safe did not create vesting #${vesting.id}: ${vesting.creator} did, and its cancel key was sent here. Anyone can create a vesting with any beneficiary and label, so make sure this is the one the board means to cancel.`
         )
       );
-    const outcome = cancelOutcome(vesting);
-    checks.push(
-      ok(
-        `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, "${visible(vesting.label)}"` : ''}. Cancelled now: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
-      )
-    );
+    const counted = vestedAtCreation(vesting, vesting.timestamp).amount;
+    if (counted !== vesting.vested) {
+      miscounted = true;
+      lines.push(
+        bad(
+          `mvxvest says ${amountIn(vesting.vested, vesting.token, decimals)} of vesting #${vesting.id} had vested on ${when(vesting.timestamp)}, where mvxsafe works out ${amountIn(counted, vesting.token, decimals)} from its schedule: what this cancel pays back cannot be said here. Do not sign it; check it in the explorer with every board member.`
+        )
+      );
+    }
   }
-  return {
-    checks,
-    details: { kind: 'cancel', contract: call.contract, keys },
-    need: need || cancelGasNeed(1)
+
+  // What a cancel pays back is worked out from the schedule read, as mvxvest
+  // works it out at the block that carries it out, so a date that passes
+  // needs no new read (audit of 8 Dec 2026).
+  const early = [...checks];
+  const judge = (now: number): VestingInspection => {
+    const checks: Check[] = [...early];
+    for (const { identifier, vesting, decimals, lines } of read) {
+      checks.push(...lines);
+      if (!vesting || vesting.cancelledAt > 0) continue;
+      const vested = vestedAtCreation(vesting, now).amount;
+      const outcome = cancelOutcome({ ...vesting, vested });
+      checks.push(
+        ok(
+          `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, "${visible(vesting.label)}"` : ''}. Cancelled as of ${when(now)} when this card was worked out: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
+        )
+      );
+    }
+    const clock = clockLines('what has vested');
+    if (read.some(({ vesting }) => vesting && vesting.cancelledAt === 0))
+      checks.push(...clock.checks);
+    const held =
+      miscounted ||
+      (clock.hold &&
+        read.some(({ vesting }) => vesting && vesting.cancelledAt === 0));
+    return {
+      checks,
+      details: {
+        kind: 'cancel',
+        contract: call.contract,
+        keys: read.map(({ identifier, vesting, decimals }) => ({
+          identifier,
+          vesting,
+          decimals
+        })),
+        now
+      },
+      need: need || cancelGasNeed(1),
+      at: judge,
+      ...(held ? { hold: true } : {})
+    };
   };
+  return judge(readAt ?? nowSeconds());
 };
 
 // Address is used to read a beneficiary as a contract in the details.

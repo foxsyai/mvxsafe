@@ -129,8 +129,11 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                   </p>
                   <p className='mt-1'>
                     {amount(vesting.total, key.decimals)} {vesting.token} in
-                    all; vested now {amount(vesting.vested, key.decimals)},
-                    claimed {amount(vesting.claimed, key.decimals)}
+                    all;{' '}
+                    {vesting.cancelledAt === 0 && details.now !== undefined
+                      ? `vested by ${when(details.now)} ${amount(vestedAtCreation(vesting, details.now).amount, key.decimals)}`
+                      : `vested now ${amount(vesting.vested, key.decimals)}`}
+                    , claimed {amount(vesting.claimed, key.decimals)}
                     {vesting.cancelledAt > 0
                       ? `; already cancelled ${when(vesting.cancelledAt)}`
                       : ''}
