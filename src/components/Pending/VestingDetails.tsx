@@ -1,6 +1,6 @@
 import { formatUnits, visible } from 'multisig/describe';
 import { vestedAtCreation } from 'multisig/vesting';
-import type { Schedule } from 'multisig/vesting';
+import type { AtCreation, Schedule } from 'multisig/vesting';
 import { releasesOf } from 'multisig/vestingCard';
 import type { VestingDetails as Details } from 'multisig/vestingCard';
 
@@ -23,11 +23,22 @@ const box =
   'mt-3 rounded-lg border border-[#2A2A32] bg-[#0E0E12] p-3 text-xs text-[#9AA0A6]';
 const amber = 'text-[#FBBF24]';
 
-/** What of one vesting vests at creation: "2 tranches", "its cliff release". */
-const shareOf = (share: { tranches: number; cliff: bigint }) =>
-  share.cliff > 0n && share.tranches === 0
-    ? 'its cliff release'
-    : `${share.tranches} tranche${share.tranches === 1 ? '' : 's'}${share.cliff > 0n ? ' and its cliff release' : ''}`;
+/**
+ * What of one vesting vests at creation: "2 tranches", "its cliff release",
+ * "what its linear schedule has released" (the last two built by hand only).
+ */
+const shareOf = (share: AtCreation, schedule: Schedule) =>
+  [
+    share.tranches > 0 || (share.cliff === 0n && share.curve === 0n)
+      ? `${share.tranches} tranche${share.tranches === 1 ? '' : 's'}`
+      : '',
+    share.cliff > 0n ? 'its cliff release' : '',
+    share.curve > 0n
+      ? `what its ${schedule.curve.kind} schedule has released`
+      : ''
+  ]
+    .filter(Boolean)
+    .join(' and ');
 const mono = 'font-mono text-white [overflow-wrap:anywhere]';
 
 const ScheduleLines = ({
@@ -41,35 +52,48 @@ const ScheduleLines = ({
   now?: number;
 }) => {
   const { curve } = schedule;
-  // A release at the cliff, on top of the curve: listed like a tranche, and
-  // said for what it is (audit VCD-02). mvxsafe never proposes one.
-  const cliff =
-    schedule.cliffAmount > 0n ? (
-      <li className='text-[#F87171]'>
-        {when(schedule.cliff)}: {amount(schedule.cliffAmount, decimals)} at the
-        cliff, on top of the tranches
-        {now !== undefined && now >= schedule.cliff && ' (vests at creation)'}
-      </li>
-    ) : null;
   if (curve.kind === 'tranches') {
-    return (
-      <ul className='mt-1 space-y-0.5'>
-        {cliff}
-        {curve.tranches.map((tranche) => (
-          <li key={tranche.time}>
-            <span className='text-[#6B7280]'>{when(tranche.time)}:</span>{' '}
-            <span className='text-white'>
-              {amount(tranche.amount, decimals)}
-            </span>
-            {now !== undefined &&
-              now >= schedule.cliff &&
-              tranche.time <= now && (
-                <span className={amber}> (vests at creation)</span>
-              )}
-          </li>
-        ))}
-      </ul>
+    // A cliff after the first tranche holds every tranche dated before it,
+    // one in the past included: listed at its date like a cliff release, and
+    // the tranches it holds said so (PTD-02, review of PR #47).
+    const holds = curve.tranches.some(
+      (tranche) => tranche.time < schedule.cliff
     );
+    const readAt = now ?? -Infinity;
+    const vests = readAt >= schedule.cliff;
+    // A release at the cliff, on top of the curve: listed like a tranche, and
+    // said for what it is (audit VCD-02). mvxsafe never proposes one.
+    const cliff =
+      schedule.cliffAmount > 0n ? (
+        <li key='cliff' className='text-[#F87171]'>
+          {when(schedule.cliff)}: {amount(schedule.cliffAmount, decimals)} at
+          the cliff, on top of the tranches
+          {vests && ' (vests at creation)'}
+        </li>
+      ) : holds ? (
+        <li key='cliff' className='text-[#F87171]'>
+          {when(schedule.cliff)}: the cliff. Nothing vests before it
+        </li>
+      ) : null;
+    // In order of time: the cliff before the first tranche it does not hold.
+    const at = curve.tranches.findIndex(
+      (tranche) => tranche.time >= schedule.cliff
+    );
+    const lines = curve.tranches.map((tranche) => (
+      <li key={tranche.time}>
+        <span className='text-[#6B7280]'>{when(tranche.time)}:</span>{' '}
+        <span className='text-white'>{amount(tranche.amount, decimals)}</span>
+        {vests && tranche.time <= readAt ? (
+          <span className={amber}> (vests at creation)</span>
+        ) : (
+          tranche.time < schedule.cliff && (
+            <span className='text-[#F87171]'> (waits for the cliff)</span>
+          )
+        )}
+      </li>
+    ));
+    if (cliff) lines.splice(at === -1 ? lines.length : at, 0, cliff);
+    return <ul className='mt-1 space-y-0.5'>{lines}</ul>;
   }
   return (
     <p className='mt-1'>
@@ -126,14 +150,16 @@ export const VestingDetails = ({ details }: { details: Details }) => {
   const now = details.now;
   const atCreation = details.entries.map((entry) =>
     now === undefined
-      ? { tranches: 0, cliff: 0n, amount: 0n }
+      ? { tranches: 0, cliff: 0n, curve: 0n, amount: 0n }
       : vestedAtCreation(entry, now)
   );
-  // By amount: a cliff release that has passed counts too (review of PR #47).
+  // By amount, whatever the curve: mvxvest's vested_at at the second the
+  // card was read (PTD-01, review of PR #47).
   const past = atCreation.filter((share) => share.amount > 0n);
   const pastAmount = past.reduce((sum, share) => sum + share.amount, 0n);
   const pastTranches = past.reduce((sum, share) => sum + share.tranches, 0);
   const pastCliffs = past.filter((share) => share.cliff > 0n).length;
+  const pastCurves = past.filter((share) => share.curve > 0n).length;
 
   return (
     <div className={box}>
@@ -158,7 +184,8 @@ export const VestingDetails = ({ details }: { details: Details }) => {
         <p className={`mt-1 ${amber}`}>
           Claimable as soon as it is created, in all:{' '}
           {amount(pastAmount, details.decimals)} {details.token} (
-          {releasesOf(pastTranches, pastCliffs)} of {past.length} vesting
+          {releasesOf(pastTranches, pastCliffs, pastCurves)} of {past.length}{' '}
+          vesting
           {past.length === 1 ? '' : 's'})
         </p>
       )}
@@ -175,7 +202,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
               <p className={amber}>
                 Claimable as soon as it is created:{' '}
                 {amount(atCreation[at].amount, details.decimals)}{' '}
-                {details.token} ({shareOf(atCreation[at])})
+                {details.token} ({shareOf(atCreation[at], entry.schedule)})
               </p>
             )}
             <ScheduleLines

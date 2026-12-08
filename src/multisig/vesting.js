@@ -141,29 +141,118 @@ export const entryTotal = (entry) => {
 
 /**
  * What a vesting created at `now` vests at once, which its beneficiary can
- * claim as soon as it exists: every tranche dated at or before `now`, as
- * mvxvest counts them (schedule.rs vested_at: a tranche vests at its own
- * second), and a cliff release once its cliff has passed; nothing before the
- * cliff. Only for a schedule of tranches, the one mvxsafe proposes; another
- * curve gives nothing here.
+ * claim as soon as it exists: mvxvest's vested_at at that second (schedule.rs),
+ * for every curve. Nothing before the cliff, a tranche dated earlier included;
+ * the whole total from the end on; in between, the cliff release plus what the
+ * curve has released: every tranche dated at or before `now` (a tranche vests
+ * at its own second), a linear share by the second or the steps done.
+ *
+ * `amount` is that figure; `tranches`, `cliff` and `curve` say what it is made
+ * of: the tranches counted, the cliff release, and what a linear or stepped
+ * curve has released. mvxsafe proposes only tranches; the rest is for a batch
+ * built by hand, whose card must not say less than mvxvest pays (PTD-01,
+ * review of PR #47).
  */
 export const vestedAtCreation = (entry, now) => {
+  const none = { tranches: 0, cliff: 0n, curve: 0n, amount: 0n };
   const schedule = entry.schedule ?? {};
-  // Nothing vests before the cliff, a tranche dated earlier included.
-  if (schedule.curve?.kind !== 'tranches' || now < Number(schedule.cliff))
-    return { tranches: 0, cliff: 0n, amount: 0n };
-  const passed = schedule.curve.tranches.filter(
-    (tranche) => Number(tranche.time) <= now
-  );
+  const start = Number(schedule.start);
+  const cliffAt = Number(schedule.cliff);
+  const end = Number(schedule.end);
+  const kind = schedule.curve?.kind;
+  if (!(now >= cliffAt)) return none;
+  const total = entryTotal(entry);
   const cliff = BigInt(schedule.cliffAmount ?? 0n);
-  return {
-    tranches: passed.length,
-    // What vests at the cliff on top of the tranches: counted by its amount,
-    // never by the tranches (review of PR #47).
-    cliff,
-    amount: passed.reduce((sum, tranche) => sum + BigInt(tranche.amount), cliff)
-  };
+  if (kind === 'tranches') {
+    const passed = schedule.curve.tranches.filter(
+      (tranche) => Number(tranche.time) <= now
+    );
+    const released = passed.reduce(
+      (sum, tranche) => sum + BigInt(tranche.amount),
+      0n
+    );
+    return {
+      tranches: passed.length,
+      cliff,
+      curve: 0n,
+      amount: now >= end ? total : cliff + released
+    };
+  }
+  if (kind !== 'linear' && kind !== 'stepped') return none;
+  if (now >= end)
+    return { tranches: 0, cliff, curve: total - cliff, amount: total };
+  const rest = total - cliff;
+  let released = 0n;
+  if (kind === 'linear') {
+    released = (rest * BigInt(now - start)) / BigInt(end - start);
+  } else {
+    const interval = Number(schedule.curve.interval);
+    // mvxvest refuses an interval of zero: nothing to work out.
+    if (!(interval > 0)) return none;
+    const steps = Math.ceil((end - start) / interval);
+    const done = Math.floor((now - start) / interval);
+    released = (rest * BigInt(done)) / BigInt(steps);
+  }
+  return { tranches: 0, cliff, curve: released, amount: cliff + released };
 };
+
+/**
+ * The first second after `after` at which what vests at creation changes for
+ * any of these vestings, or null when it no longer does: the cliff, each
+ * tranche date, each step and the end. A linear curve releases a little every
+ * second; only its cliff and end count here, and its share is said as of the
+ * second it was read. What the page uses to read a card again when a date on
+ * it passes (PTD-03, review of PR #47).
+ */
+export const nextVestingChange = (entries, after) => {
+  const later = [];
+  for (const entry of entries) {
+    const schedule = entry.schedule ?? {};
+    const start = Number(schedule.start);
+    const cliff = Number(schedule.cliff);
+    const end = Number(schedule.end);
+    if (cliff > after) {
+      // Nothing vests before the cliff: it is the first change.
+      later.push(cliff);
+      continue;
+    }
+    if (end > after) later.push(end);
+    const { curve } = schedule;
+    if (curve?.kind === 'tranches') {
+      const next = curve.tranches.find(
+        (tranche) => Number(tranche.time) > after
+      );
+      if (next) later.push(Number(next.time));
+    } else if (curve?.kind === 'stepped' && Number(curve.interval) > 0) {
+      const interval = Number(curve.interval);
+      later.push(
+        start + (Math.floor((after - start) / interval) + 1) * interval
+      );
+    }
+  }
+  const next = later.filter(
+    (second) => Number.isSafeInteger(second) && second > after
+  );
+  return next.length > 0 ? Math.min(...next) : null;
+};
+
+/**
+ * What vests at creation, and in which token, as a key: the proposer's tick
+ * stands only for exactly this. The form keeps the key that was ticked and the
+ * builder compares it with what is in the past at the second it builds, so a
+ * date that passes in between is asked for again (PTD-04, PTD-05, review of
+ * PR #47).
+ */
+export const pastKeyOf = (entries, now, token) =>
+  entries
+    .map((entry, at) => {
+      const share = vestedAtCreation(entry, now);
+      return share.amount > 0n
+        ? `${String(token ?? '').trim()}:${at}:${entry.beneficiary}:${share.tranches}:${share.cliff}:${share.curve}:${share.amount}`
+        : '';
+    })
+    .filter(Boolean)
+    .join('|');
 
 /** How many releases an entry has, which is what its gas grows with. */
 const releasesOf = (entry) =>
@@ -536,9 +625,10 @@ export const PAST_UNCONFIRMED =
  *               agreement can date a tranche before the vesting is created.
  *               The form and the builder take them only once the proposer has
  *               ticked that choice; a card says it in amber, with the amount
- *               (past tranche dates, 8 Dec 2026). It comes last, with
- *               `amount`, `tranches` and `cliff`, and it counts a cliff release
- *               that has passed too (on a hand-built batch only).
+ *               (past tranche dates, 8 Dec 2026). It comes last, with what
+ *               vestedAtCreation gives (`amount`, `tranches`, `cliff`,
+ *               `curve`), whatever the curve: a hand-built batch can release
+ *               at its cliff or on a linear or stepped curve too.
  *
  * Shared by the form, the builder and the card, so a batch built by hand is
  * held to the rules the form keeps.
@@ -671,7 +761,7 @@ export const entryIssues = (
       kind: 'shape',
       text: `${row}: a ${schedule.curve?.kind ?? 'unknown'} schedule from ${when(schedule.start)} to ${when(schedule.end)}. mvxsafe proposes only a schedule of tranches.`
     });
-    return issues;
+    return [...issues, ...pastIssue(entry, row, now, format)];
   }
   const first = tranches[0].time;
   const last = tranches[tranches.length - 1].time;
@@ -694,11 +784,21 @@ export const entryIssues = (
       kind: 'refused',
       text: `${row}: its total does not add up to its tranches.`
     });
-  if (schedule.start !== first || schedule.cliff !== schedule.start)
+  if (schedule.start !== first || schedule.cliff !== schedule.start) {
+    // Tranches dated before a later cliff wait for it, a date in the past
+    // included: the card names the cliff and when it releases them (PTD-02,
+    // review of PR #47).
+    const held = tranches.filter((tranche) => tranche.time < schedule.cliff);
+    const heldPast = held.filter((tranche) => tranche.time <= now).length;
+    const waits =
+      held.length === 0
+        ? ''
+        : ` Nothing vests before its cliff, ${when(schedule.cliff)}: then ${format(held.reduce((added, tranche) => added + BigInt(tranche.amount), 0n))} of ${held.length} tranche${held.length === 1 ? '' : 's'} dated before it vest${held.length === 1 ? 's' : ''} at once${heldPast > 0 ? ` (${heldPast} dated in the past)` : ''}.`;
     issues.push({
       kind: 'shape',
-      text: `${row}: its schedule does not start at its first tranche. mvxsafe never proposes this.`
+      text: `${row}: its schedule does not start at its first tranche.${waits} mvxsafe never proposes this.`
     });
+  }
   // A date this far back is a typing mistake, such as a wrong year, rather
   // than an agreement: it would vest at once.
   const oldest = tranches.find(
@@ -709,30 +809,20 @@ export const entryIssues = (
       kind: 'shape',
       text: `${row}: its tranche of ${when(oldest.time)} is more than 400 days in the past, which looks like a typing mistake. mvxsafe never proposes this.`
     });
+  return [...issues, ...pastIssue(entry, row, now, format)];
+};
+
+/** The 'past' issue of entryIssues, for any curve: none when nothing vests at creation. */
+const pastIssue = (entry, row, now, format) => {
   const atCreation = vestedAtCreation(entry, now);
-  if (atCreation.amount > 0n) {
-    const passed = tranches.slice(0, atCreation.tranches);
-    const which =
-      passed.length === 0
-        ? ''
-        : passed.length === 1
-          ? `its tranche of ${when(passed[0].time)}`
-          : `${passed.length} of its tranches, ${when(passed[0].time)} to ${when(passed[passed.length - 1].time)},`;
-    const what =
-      atCreation.cliff > 0n
-        ? which
-          ? `its cliff release of ${when(schedule.cliff)} and ${which} are`
-          : `its cliff release of ${when(schedule.cliff)} is`
-        : `${which} ${passed.length === 1 ? 'is' : 'are'}`;
-    issues.push({
+  if (atCreation.amount <= 0n) return [];
+  return [
+    {
       kind: 'past',
-      text: `${row}: ${what} in the past. ${format(atCreation.amount)} vests at creation: its beneficiary can claim it as soon as the vesting is created.`,
-      amount: atCreation.amount,
-      tranches: atCreation.tranches,
-      cliff: atCreation.cliff
-    });
-  }
-  return issues;
+      text: `${row}: ${format(atCreation.amount)} vests at creation, dated at or before ${when(now)}: its beneficiary can claim it as soon as the vesting is created.`,
+      ...atCreation
+    }
+  ];
 };
 
 /**
@@ -750,7 +840,7 @@ export const vestingProblem = ({
   label,
   entries,
   decimals,
-  pastConfirmed = false,
+  pastTicked = '',
   now = Math.floor(Date.now() / 1000)
 }) => {
   const pinned = vestingContractProblem(pin, facts);
@@ -793,8 +883,11 @@ export const vestingProblem = ({
     if (issues.length > 0) past = true;
   }
   // Tranches in the past vest at creation: taken only as a choice the
-  // proposer made, never by default (past tranche dates, 8 Dec 2026).
-  if (past && pastConfirmed !== true) return PAST_UNCONFIRMED;
+  // proposer made, never by default (past tranche dates, 8 Dec 2026), and
+  // only for exactly what was ticked: a date that has passed since is asked
+  // for again (PTD-05, review of PR #47).
+  if (past && pastTicked !== pastKeyOf(entries, now, id))
+    return PAST_UNCONFIRMED;
 
   const payment = vestingPayment(entries, facts);
   if (

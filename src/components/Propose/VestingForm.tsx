@@ -10,8 +10,7 @@ import { TokenBalance } from 'multisig/reads';
 import {
   batchBudget,
   entryTotal,
-  NewVesting,
-  vestedAtCreation,
+  pastKeyOf,
   VESTING_LIMITS,
   VestingFacts,
   vestingPayment,
@@ -46,23 +45,14 @@ import {
 //
 // A tranche dated at or before now vests at creation, claimable at once. That
 // is taken only as a choice: the form says what each vesting and the batch can
-// claim at once, and Propose waits for a tick tied to exactly those tranches
-// (past tranche dates, 8 Dec 2026).
+// claim at once, and Propose waits for a tick tied to exactly those tranches,
+// which the builder compares again when it builds (past tranche dates, 8 Dec
+// 2026; PTD-05 of the review of PR #47). The box is there only beside the
+// amounts it stands for (PTD-06).
 
-/**
- * The tranches that vest at creation, and in which token, as a key: a tick
- * stands only for these (the token since the review of PR #47).
- */
-const pastKeyOf = (entries: NewVesting[], now: number, token: string) =>
-  entries
-    .map((entry) => {
-      const share = vestedAtCreation(entry, now);
-      return share.amount > 0n
-        ? `${token}:${entry.beneficiary}:${share.tranches}:${share.amount}`
-        : '';
-    })
-    .filter(Boolean)
-    .join('|');
+/** Said when a tranche date passes between what the form showed and Propose. */
+const DATE_PASSED =
+  'A tranche date has passed since this was shown. Check what vests at creation, then propose again.';
 
 const PLACEHOLDER = [
   'erd1..., 2027-05-01, 250000',
@@ -182,7 +172,7 @@ export const VestingForm = ({
           label,
           entries,
           decimals,
-          pastConfirmed,
+          pastTicked,
           now
         })
       : '');
@@ -244,9 +234,7 @@ export const VestingForm = ({
         pastKeyOf(entries, Math.floor(Date.now() / 1000), tokenId) !== pastKey
       ) {
         setPastTicked('');
-        throw new Error(
-          'A tranche date has passed since this was shown. Check what vests at creation, then propose again.'
-        );
+        throw new Error(DATE_PASSED);
       }
       // Read again now: a fee changed since the form showed it makes the
       // vesting fail after its signatures (mvxvest wants the payment exactly).
@@ -260,6 +248,13 @@ export const VestingForm = ({
       const before = vestingPayment(entries, facts);
       const after = vestingPayment(entries, now);
       setFacts(now);
+      // And after that read: it takes seconds, and a date can pass during it.
+      if (
+        pastKeyOf(entries, Math.floor(Date.now() / 1000), tokenId) !== pastKey
+      ) {
+        setPastTicked('');
+        throw new Error(DATE_PASSED);
+      }
       if (
         before.tokenAmount !== after.tokenAmount ||
         before.egldFee !== after.egldFee
@@ -277,7 +272,9 @@ export const VestingForm = ({
         label,
         entries,
         decimals,
-        pastConfirmed
+        // What was ticked, not a yes: the builder refuses the batch if what is
+        // in the past when it builds is anything else (PTD-05).
+        pastTicked
       });
       sent = true;
       // Proposed: the same batch is not one press away from a duplicate.
@@ -334,7 +331,11 @@ export const VestingForm = ({
           onChange={(event) => setCancelable(event.target.checked)}
         />
         Cancelable: mvxvest gives this safe one cancel key per vesting
-        <Info text="With a cancel key the board can stop that vesting later: what has vested stays the beneficiary's, the rest comes back to the safe. Without one, nobody can ever stop it. At most 32 cancelable vestings per proposal, 49 otherwise." />
+        {/* From the limits the form keeps: it said 49 where it takes 48
+            (review of PR #47). */}
+        <Info
+          text={`With a cancel key the board can stop that vesting later: what has vested stays the beneficiary's, the rest comes back to the safe. Without one, nobody can ever stop it. At most ${VESTING_LIMITS.batchCancelable} cancelable vestings per proposal, ${VESTING_LIMITS.batch} otherwise.`}
+        />
       </label>
 
       <div className={field}>
@@ -475,6 +476,21 @@ export const VestingForm = ({
               now
             }}
           />
+          {/* Only beside the amounts it stands for (PTD-06). */}
+          {pastKey !== '' && (
+            <label className='mt-3 flex items-start gap-2 text-xs text-[#FBBF24]'>
+              <input
+                type='checkbox'
+                className='mt-0.5'
+                checked={pastConfirmed}
+                onChange={(event) =>
+                  setPastTicked(event.target.checked ? pastKey : '')
+                }
+              />
+              Some tranches are in the past. They can be claimed as soon as the
+              vesting is created.
+            </label>
+          )}
           {budget !== null && (
             <p className={hint}>
               Carrying it out is given{' '}
@@ -487,21 +503,6 @@ export const VestingForm = ({
             </p>
           )}
         </>
-      )}
-
-      {pastKey !== '' && (
-        <label className='mt-3 flex items-start gap-2 text-xs text-[#FBBF24]'>
-          <input
-            type='checkbox'
-            className='mt-0.5'
-            checked={pastConfirmed}
-            onChange={(event) =>
-              setPastTicked(event.target.checked ? pastKey : '')
-            }
-          />
-          Some tranches are in the past. They can be claimed as soon as the
-          vesting is created.
-        </label>
       )}
 
       {contractNotes.map((note) => (

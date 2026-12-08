@@ -27,7 +27,9 @@ import { proposeCancelVesting, proposeVestings } from 'multisig/actions';
 import {
   batchBudget,
   mvxvestFor,
+  pastKeyOf,
   trancheSchedule,
+  VESTING_LIMITS,
   VestingFacts
 } from 'multisig/vesting';
 import type { HeldCancelKey, VestingState } from 'multisig/vestingReads';
@@ -93,6 +95,20 @@ const rows = (text: string) =>
 const propose = () => screen.getByRole('button', { name: 'Propose' });
 
 describe('Create vestings', () => {
+  // Review of PR #47: the tip said 49 vestings without cancel keys, where the
+  // form takes at most 48 (the batch limit since the audit of 6 Nov 2026).
+  it('its tip gives the limits the form keeps', async () => {
+    await renderVesting();
+    for (const tip of screen.getAllByRole('button', { name: 'What is this?' }))
+      fireEvent.click(tip);
+    expect(
+      screen.getByText(/cancelable vestings per proposal/).textContent
+    ).toContain(
+      `At most ${VESTING_LIMITS.batchCancelable} cancelable vestings per proposal, ${VESTING_LIMITS.batch} otherwise.`
+    );
+    expect(VESTING_LIMITS.batch).toBe(48);
+  });
+
   it('shows the signers every vesting, then proposes exactly the rows', async () => {
     await renderVesting();
     rows(
@@ -529,7 +545,12 @@ describe('Create vestings with tranches in the past', () => {
     });
     expect(proposeVestings).toHaveBeenCalledTimes(1);
     const [, , input] = (proposeVestings as jest.Mock).mock.calls[0];
-    expect(input.pastConfirmed).toBe(true);
+    // What was ticked, not a yes: the builder compares it again when it
+    // builds (PTD-05 of the review of PR #47).
+    expect(input.pastTicked).toBe(
+      pastKeyOf(input.entries, Math.floor(Date.now() / 1000), TOKEN)
+    );
+    expect(input.pastTicked).not.toBe('');
     expect(input.entries).toEqual([
       {
         beneficiary: ALICE,

@@ -19,7 +19,9 @@ import {
   entryIssues,
   mvxvestFor,
   NewVesting,
+  nextVestingChange,
   PAST_UNCONFIRMED,
+  pastKeyOf,
   readVestingCall,
   trancheSchedule,
   vestedAtCreation,
@@ -459,20 +461,37 @@ describe('tranche dates in the past', () => {
       ...over
     });
 
-  it('refused until ticked, then taken: the tick is the only thing that changes', () => {
+  // What was ticked, as pastKeyOf gives it: since the review of PR #47
+  // (PTD-05) a plain yes no longer stands, since it does not say which
+  // tranches it was given for.
+  const key = pastKeyOf(pastEntries, NOW, TOKEN);
+
+  it('refused until ticked for exactly what is in the past, then taken: the tick is the only thing that changes', () => {
     expect(problem()).toBe(PAST_UNCONFIRMED);
-    expect(problem({ pastConfirmed: true })).toBe('');
-    // Only a real tick counts, not anything that merely looks true.
-    expect(problem({ pastConfirmed: 'yes' })).toBe(PAST_UNCONFIRMED);
-    expect(problem({ pastConfirmed: 1 })).toBe(PAST_UNCONFIRMED);
+    expect(problem({ pastTicked: key })).toBe('');
+    // Not a yes, nor anything that merely looks true.
+    expect(problem({ pastTicked: true })).toBe(PAST_UNCONFIRMED);
+    expect(problem({ pastTicked: 'yes' })).toBe(PAST_UNCONFIRMED);
+    expect(problem({ pastTicked: 1 })).toBe(PAST_UNCONFIRMED);
+    // A second later a third tranche has passed: the tick was for two.
+    expect(pastKeyOf(pastEntries, NOW + 1, TOKEN)).not.toBe(key);
+    expect(problem({ now: NOW + 1, pastTicked: key })).toBe(PAST_UNCONFIRMED);
+    // Nor does a tick for the same tranches in another token stand.
+    expect(
+      problem({ pastTicked: pastKeyOf(pastEntries, NOW, 'OTHER-abcdef') })
+    ).toBe(PAST_UNCONFIRMED);
     // All in the future: no tick needed, and a tick changes nothing.
+    expect(pastKeyOf(pastEntries, FIRST - 31 * DAY, TOKEN)).toBe('');
     expect(problem({ now: FIRST - 31 * DAY })).toBe('');
-    expect(problem({ now: FIRST - 31 * DAY, pastConfirmed: true })).toBe('');
+    expect(problem({ now: FIRST - 31 * DAY, pastTicked: key })).toBe('');
   });
 
   it('every other rule still holds when ticked', () => {
     const ticked = (over: Record<string, any>) =>
-      problem({ pastConfirmed: true, ...over });
+      problem({
+        pastTicked: pastKeyOf(over.entries ?? pastEntries, NOW, TOKEN),
+        ...over
+      });
     expect(ticked({ facts: facts({ safeBalance: UNIT }) })).toMatch(
       /holds only/
     );
@@ -537,8 +556,11 @@ describe('tranche dates in the past', () => {
     ];
     const limit = NOW - 400 * DAY;
     expect(VESTING_LIMITS.pastSeconds).toBe(400 * DAY);
-    expect(problem({ entries: at(limit), pastConfirmed: true })).toBe('');
-    expect(problem({ entries: at(limit - 1), pastConfirmed: true })).toMatch(
+    const tick = (time: number) => pastKeyOf(at(time), NOW, TOKEN);
+    expect(problem({ entries: at(limit), pastTicked: tick(limit) })).toBe('');
+    expect(
+      problem({ entries: at(limit - 1), pastTicked: tick(limit - 1) })
+    ).toMatch(
       /more than 400 days in the past, which looks like a typing mistake/
     );
     expect(problem({ entries: at(limit - 1) })).toMatch(
@@ -551,21 +573,25 @@ describe('tranche dates in the past', () => {
     expect(vestedAtCreation(erin, NOW)).toEqual({
       tranches: 1,
       cliff: 0n,
+      curve: 0n,
       amount: 4n * UNIT
     });
     expect(vestedAtCreation(frank, NOW)).toEqual({
       tranches: 2,
       cliff: 0n,
+      curve: 0n,
       amount: 3n * UNIT
     });
     expect(vestedAtCreation(frank, NOW + 1)).toEqual({
       tranches: 3,
       cliff: 0n,
+      curve: 0n,
       amount: 6n * UNIT
     });
     expect(vestedAtCreation(frank, FIRST - 30 * DAY - 1)).toEqual({
       tranches: 0,
       cliff: 0n,
+      curve: 0n,
       amount: 0n
     });
     // Nothing before the cliff, and a cliff release once it has passed
@@ -580,6 +606,7 @@ describe('tranche dates in the past', () => {
     expect(vestedAtCreation(late, NOW)).toEqual({
       tranches: 0,
       cliff: 0n,
+      curve: 0n,
       amount: 0n
     });
     const cliff = {
@@ -592,6 +619,7 @@ describe('tranche dates in the past', () => {
     expect(vestedAtCreation(cliff, NOW)).toEqual({
       tranches: 1,
       cliff: 2n,
+      curve: 0n,
       amount: UNIT + 2n
     });
     const linear = {
@@ -605,11 +633,90 @@ describe('tranche dates in the past', () => {
         curve: { kind: 'linear' as const }
       }
     };
+    // Review of PR #47 (PTD-01): a linear or stepped curve counted nothing
+    // here, so a hand-built batch's card said less than mvxvest pays at once.
+    // Now as schedule.rs vested_at: by the second for a linear curve, by the
+    // steps done for a stepped one, the whole total from the end on.
+    const linearShare = (UNIT * BigInt(30 * DAY)) / BigInt(31 * DAY);
     expect(vestedAtCreation(linear, NOW)).toEqual({
       tranches: 0,
       cliff: 0n,
-      amount: 0n
+      curve: linearShare,
+      amount: linearShare
     });
+    expect(vestedAtCreation(linear, NOW + DAY).amount).toBe(UNIT);
+    expect(vestedAtCreation(linear, FIRST - 1).amount).toBe(0n);
+    const stepped = {
+      beneficiary: ERIN,
+      total: 8n * UNIT,
+      schedule: {
+        start: FIRST,
+        cliff: FIRST,
+        cliffAmount: 2n * UNIT,
+        end: FIRST + 40 * DAY,
+        curve: { kind: 'stepped' as const, interval: 10 * DAY }
+      }
+    };
+    // Three steps of four done after thirty days: the cliff and 3/4 of 6.
+    expect(vestedAtCreation(stepped, NOW)).toEqual({
+      tranches: 0,
+      cliff: 2n * UNIT,
+      curve: (6n * UNIT * 3n) / 4n,
+      amount: 2n * UNIT + (6n * UNIT * 3n) / 4n
+    });
+    expect(vestedAtCreation(stepped, NOW - 1).curve).toBe(
+      (6n * UNIT * 2n) / 4n
+    );
+    expect(vestedAtCreation(stepped, FIRST + 40 * DAY).amount).toBe(8n * UNIT);
+  });
+
+  // PTD-03 of the review of PR #47: the page reads a card again when what it
+  // says vests at creation would change, at the next of these seconds.
+  it('the next second at which what vests at creation changes', () => {
+    const [erin, frank] = pastEntries;
+    expect(nextVestingChange([erin], NOW)).toBe(NOW + 150 * DAY);
+    expect(nextVestingChange([frank], NOW)).toBe(NOW + 1);
+    expect(nextVestingChange(pastEntries, NOW)).toBe(NOW + 1);
+    expect(nextVestingChange(pastEntries, FIRST - 31 * DAY)).toBe(
+      FIRST - 30 * DAY
+    );
+    // Nothing changes after the last tranche.
+    expect(nextVestingChange([erin], NOW + 150 * DAY)).toBeNull();
+    // Before the cliff, the cliff, whatever is dated before it.
+    expect(
+      nextVestingChange(
+        [
+          {
+            beneficiary: ERIN,
+            schedule: {
+              ...trancheSchedule([
+                { time: FIRST, amount: UNIT },
+                { time: NOW + DAY, amount: UNIT }
+              ]),
+              cliff: NOW + 3600
+            }
+          }
+        ],
+        NOW
+      )
+    ).toBe(NOW + 3600);
+    const curve = (kind: 'linear' | 'stepped') => ({
+      beneficiary: ERIN,
+      total: UNIT,
+      schedule: {
+        start: FIRST,
+        cliff: FIRST,
+        cliffAmount: 0n,
+        end: FIRST + 40 * DAY,
+        curve: kind === 'linear' ? { kind } : { kind, interval: 7 * DAY }
+      }
+    });
+    // A stepped curve at its next step; a linear one, said as read, at its end.
+    expect(nextVestingChange([curve('stepped')], NOW)).toBe(FIRST + 35 * DAY);
+    expect(nextVestingChange([curve('stepped')], FIRST + 35 * DAY)).toBe(
+      FIRST + 40 * DAY
+    );
+    expect(nextVestingChange([curve('linear')], NOW)).toBe(FIRST + 40 * DAY);
   });
 
   it('each vesting says its tranches in the past and the amount, after everything else', () => {
@@ -619,15 +726,18 @@ describe('tranche dates in the past', () => {
       now: NOW,
       format: (raw) => `${raw / UNIT} TSAFED`
     });
+    // Its text is no longer the place that lists the tranches: the card says
+    // the batch in one line and the list marks each tranche (review of PR #47).
     expect(issues).toEqual([
       {
         kind: 'past',
         text: expect.stringMatching(
-          /^Vesting 2: 2 of its tranches, .* to .*, are in the past\. 3 TSAFED vests at creation: its beneficiary can claim it as soon as the vesting is created\.$/
+          /^Vesting 2: 3 TSAFED vests at creation, dated at or before .* UTC: its beneficiary can claim it as soon as the vesting is created\.$/
         ),
         amount: 3n * UNIT,
         tranches: 2,
-        cliff: 0n
+        cliff: 0n,
+        curve: 0n
       }
     ]);
     const both = entryIssues(
@@ -664,6 +774,7 @@ describe('tranche dates in the past', () => {
     expect(vestedAtCreation(cliffOnly, NOW)).toEqual({
       tranches: 0,
       cliff: 999_990n * UNIT,
+      curve: 0n,
       amount: 999_990n * UNIT
     });
     const past = entryIssues(cliffOnly, 0, {
@@ -676,13 +787,47 @@ describe('tranche dates in the past', () => {
       {
         kind: 'past',
         text: expect.stringMatching(
-          /^Vesting 1: its cliff release of .* UTC is in the past\. 999990 TSAFED vests at creation/
+          /^Vesting 1: 999990 TSAFED vests at creation/
         ),
         amount: 999_990n * UNIT,
         tranches: 0,
-        cliff: 999_990n * UNIT
+        cliff: 999_990n * UNIT,
+        curve: 0n
       }
     ]);
+  });
+
+  // PTD-02 of the review of PR #47: a tranche dated in the past behind a cliff
+  // still to come vests at the cliff, not at creation. The red line for the
+  // shape names the cliff and what it releases then.
+  it('a cliff after the first tranche is named, with what it holds back', () => {
+    const behind = {
+      beneficiary: ERIN,
+      schedule: {
+        ...trancheSchedule([
+          { time: FIRST, amount: 4n * UNIT },
+          { time: NOW + 100 * DAY, amount: 6n * UNIT }
+        ]),
+        cliff: NOW + 3600
+      }
+    };
+    const issues = entryIssues(behind, 0, {
+      safe: SAFE,
+      pin,
+      now: NOW,
+      format: (raw) => `${raw / UNIT} TSAFED`
+    });
+    expect(issues).toEqual([
+      {
+        kind: 'shape',
+        text: expect.stringMatching(
+          /^Vesting 1: its schedule does not start at its first tranche\. Nothing vests before its cliff, .* UTC: then 4 TSAFED of 1 tranche dated before it vests at once \(1 dated in the past\)\. mvxsafe never proposes this\.$/
+        )
+      }
+    ]);
+    expect(vestedAtCreation(behind, NOW).amount).toBe(0n);
+    // From the cliff on, that tranche vests at creation like any other.
+    expect(vestedAtCreation(behind, NOW + 3600).amount).toBe(4n * UNIT);
   });
 
   it('the builder takes the ticked batch, and its bytes do not depend on the time', async () => {
@@ -697,8 +842,18 @@ describe('tranche dates in the past', () => {
       ...probe,
       entries: pastEntries,
       now: NOW,
-      pastConfirmed: true
+      pastTicked: key
     });
+    // PTD-05: the builder compares the tick with what is in the past at the
+    // second it builds. A tranche that passed since is refused.
+    await expect(
+      buildProposeVestings(context, {
+        ...probe,
+        entries: pastEntries,
+        now: NOW + 1,
+        pastTicked: key
+      })
+    ).rejects.toThrow(PAST_UNCONFIRMED);
     const before = await buildProposeVestings(context, {
       ...probe,
       entries: pastEntries,

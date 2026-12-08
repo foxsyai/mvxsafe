@@ -54,8 +54,10 @@ what was read on chain at that moment:
     because an agreement can date a tranche before the vesting is created. mvxvest takes it too:
     it vests at creation, claimable at once. The form then says what each vesting and the batch
     can claim as soon as it is created. It proposes only once the proposer ticks "Some tranches are
-    in the past. They can be claimed as soon as the vesting is created." The tick stands for
-    exactly those tranches: other rows untick it, as does a date passing before Propose;
+    in the past. They can be claimed as soon as the vesting is created." The box is there only
+    beside those amounts, once mvxvest has been read. The tick stands for exactly what vests at
+    creation in that token: a change to the rows or the token that alters it unticks it. So does a
+    date that passes before the proposal is built, which the builder checks again;
   - no tranche more than 400 days in the past, ticked or not: a date that far back is taken for a
     typing mistake, such as a wrong year;
   - each schedule starts at its first tranche and ends at its last, with nothing released at a
@@ -113,8 +115,12 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
   - tranches dated in the past, in **amber**, as information: they vest at creation. Worked out
     when the card is read, the list marks each one "vests at creation" and says what each vesting
     can claim as soon as it is created. One line says it for the whole batch. A tranche whose
-    date passes before the action is carried out vests at creation too. A tranche more than 400
-    days back is **red**: mvxsafe never proposes it;
+    date passes before the action is carried out vests at creation too. When a date on the card
+    passes while it is open, the card is read again. A press on Sign or Carry it out that comes
+    first sends nothing and reads it again too. On a batch built by hand, what a cliff release or
+    a linear or stepped schedule releases at once counts as well. A cliff after the first tranche
+    is named with its date and what it holds back. A tranche more than 400 days back is **red**:
+    mvxsafe never proposes it;
   - a batch that cannot be cancelled, in **amber**;
   - in **red**, every rule of the form a batch built by hand breaks: a release at a cliff on top of
     the tranches (also listed as a line of its own), another curve, a label, limit, date or total
@@ -239,7 +245,8 @@ Two actions were left pending on the safe:
 ### Tranche dates in the past (8 December 2026, `vest.mjs pastpropose` to `pastcancel`)
 
 One batch from the safe on the pinned contract, built by the shipped builder with the tick
-(`pastConfirmed`). Without it, `vestingProblem` refused the batch with the form's words. Two
+(`pastConfirmed: true` at a00e971; since the review the builder takes what was ticked,
+`pastTicked`). Without it, `vestingProblem` refused the batch with the form's words. Two
 vestings, both cancelable:
 
 - **(a) erin, six-monthly:** 6 tranches of 2 TSAFED from 9 November 2026, the first in the past;

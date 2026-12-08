@@ -16,6 +16,7 @@ import {
   entryIssues,
   keyIdentifier,
   mvxvestFor,
+  nextVestingChange,
   Payment,
   VESTING_LIMITS,
   VestingCall,
@@ -79,16 +80,35 @@ const amountIn = (raw: bigint, token: string, decimals: number | null) =>
 
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
 
-/** "3 tranches", "1 tranche and 1 cliff release", as they vest at creation. */
-export const releasesOf = (tranches: number, cliffs: number) =>
-  [
-    tranches > 0 || cliffs === 0
+/**
+ * What vests at creation, counted: "3 tranches", "1 tranche and 1 cliff
+ * release", or with what a linear or stepped curve has released (built by
+ * hand only: PTD-01, review of PR #47).
+ */
+export const releasesOf = (tranches: number, cliffs: number, curves = 0) => {
+  const parts = [
+    tranches > 0 || (cliffs === 0 && curves === 0)
       ? `${tranches} tranche${tranches === 1 ? '' : 's'}`
       : '',
-    cliffs > 0 ? `${cliffs} cliff release${cliffs === 1 ? '' : 's'}` : ''
-  ]
-    .filter(Boolean)
-    .join(' and ');
+    cliffs > 0 ? `${cliffs} cliff release${cliffs === 1 ? '' : 's'}` : '',
+    curves > 0
+      ? `what ${curves} linear or stepped schedule${curves === 1 ? ' has' : 's have'} released`
+      : ''
+  ].filter(Boolean);
+  return parts.length > 1
+    ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+    : parts[0];
+};
+
+/**
+ * The second after a card was read at which what vests at creation changes,
+ * or null: when it has passed, the card no longer says what is true and is
+ * read again before anyone signs on it (PTD-03, review of PR #47).
+ */
+export const nextChangeOf = (details?: VestingDetails): number | null =>
+  details?.kind === 'create' && details.now !== undefined
+    ? nextVestingChange(details.entries, details.now)
+    : null;
 
 const bad = (text: string, advisory = false): Check => ({
   tone: 'bad',
@@ -300,7 +320,7 @@ export const inspectVesting = async (
   // Tranches dated in the past vest at creation: information for every
   // co-signer, not a mistake (past tranche dates, 8 Dec 2026). Each vesting's
   // share is in the list above; the batch's is said once here.
-  const past = { vestings: 0, tranches: 0, cliffs: 0, amount: 0n };
+  const past = { vestings: 0, tranches: 0, cliffs: 0, curves: 0, amount: 0n };
   for (const [at, entry] of batch.entries.entries()) {
     const issues = entryIssues(entry, at, {
       safe,
@@ -314,6 +334,7 @@ export const inspectVesting = async (
         past.vestings += 1;
         past.tranches += issue.tranches ?? 0;
         if ((issue.cliff ?? 0n) > 0n) past.cliffs += 1;
+        if ((issue.curve ?? 0n) > 0n) past.curves += 1;
         past.amount += issue.amount ?? 0n;
       } else if (issue.kind === 'refused')
         checks.push(
@@ -342,7 +363,7 @@ export const inspectVesting = async (
   if (past.vestings > 0)
     checks.push(
       warn(
-        `Vests at creation: ${releasesOf(past.tranches, past.cliffs)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'} ${past.tranches + past.cliffs === 1 ? 'is' : 'are'} dated at or before ${when(now)}, when this card was read. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
+        `Vests at creation, as of ${when(now)} when this card was read: ${releasesOf(past.tranches, past.cliffs, past.curves)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'}. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
       )
     );
   checks.push(

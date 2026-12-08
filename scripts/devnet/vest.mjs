@@ -42,6 +42,7 @@ import {
   CANCEL_GAS_NEED,
   cancelGasNeed,
   mvxvestFor,
+  pastKeyOf,
   trancheSchedule,
   vestedAtCreation,
   vestingGasNeed,
@@ -317,7 +318,10 @@ const steps = {
     const unticked = vestingProblem(input);
     console.log(`       without the tick: ${unticked}`);
     if (!/Tick the box/.test(unticked)) throw new Error('expected the batch to wait for the tick');
-    const problem = vestingProblem({ ...input, pastConfirmed: true });
+    // The tick is what was ticked, as the form keeps it (since the review of
+    // PR #47; the rehearsal of 8 Dec ran with the yes it replaced).
+    const ticked = () => pastKeyOf(entries, Math.floor(Date.now() / 1000), TOKEN);
+    const problem = vestingProblem({ ...input, pastTicked: ticked() });
     if (problem) throw new Error(`refused before proposing: ${problem}`);
     const now = Math.floor(Date.now() / 1000);
     for (const [k, entry] of entries.entries()) {
@@ -328,7 +332,7 @@ const steps = {
     console.log(`       fees ${shown(facts.fee)} EGLD a vesting + ${facts.tokenFeeBps} bps: pays ${shown(payment.tokenAmount)} ${TOKEN} and ${shown(payment.egldFee)} EGLD`);
     const id = await propose(
       SAFE,
-      (context) => buildProposeVestings(context, { pin: PINNED, facts, token: TOKEN, cancelable: true, label, entries, decimals: 18, pastConfirmed: true }),
+      (context) => buildProposeVestings(context, { pin: PINNED, facts, token: TOKEN, cancelable: true, label, entries, decimals: 18, pastTicked: ticked() }),
       alice,
       label,
       log

@@ -42,6 +42,7 @@ import {
   encodeCreateBatchArgs,
   mvxvestFor,
   NewVesting,
+  pastKeyOf,
   trancheSchedule,
   VestingFacts,
   vestingGasNeed
@@ -293,7 +294,7 @@ describe('a batch to the pinned mvxvest', () => {
       expect(line).toHaveLength(1);
       expect(line[0].tone).toBe('warn');
       expect(line[0].text).toMatch(
-        /^Vests at creation: 1 tranche of 1 vesting is dated at or before .* UTC, when this card was read\. 1 FOXSY-5d5f3e in all can be claimed by its beneficiary as soon as this is carried out/
+        /^Vests at creation, as of .* UTC when this card was read: 1 tranche of 1 vesting\. 1 FOXSY-5d5f3e in all can be claimed by its beneficiary as soon as this is carried out/
       );
     } finally {
       later.mockRestore();
@@ -682,7 +683,11 @@ describe('a batch with tranches in the past', () => {
     }
   ];
   const pastBatch = () =>
-    batch({ entries: pastEntries, now: NOW, pastConfirmed: true });
+    batch({
+      entries: pastEntries,
+      now: NOW,
+      pastTicked: pastKeyOf(pastEntries, NOW, TOKEN)
+    });
   const renderCard = (inspection: Awaited<ReturnType<typeof inspectAction>>) =>
     render(
       <ActionChecks
@@ -725,7 +730,7 @@ describe('a batch with tranches in the past', () => {
       // 4 for the first vesting, 1 + 2 + 3 for the second (its tranches of
       // -60, -30 and 0 days: the one dated this very second vests too).
       expect(lines[0].text).toMatch(
-        /4 tranches of 2 vestings are dated at or before .* when this card was read\. 10 FOXSY-5d5f3e in all can be claimed by their beneficiaries as soon as this is carried out; each vesting's share is listed above\. A tranche whose date passes before it is carried out vests at creation too\./
+        /^Vests at creation, as of .* UTC when this card was read: 4 tranches of 2 vestings\. 10 FOXSY-5d5f3e in all can be claimed by their beneficiaries as soon as this is carried out; each vesting's share is listed above\. A tranche whose date passes before it is carried out vests at creation too\./
       );
     } finally {
       viewed.mockRestore();
@@ -770,7 +775,7 @@ describe('a batch with tranches in the past', () => {
       // A month on, one more tranche of the second vesting (4) and the third
       // vesting's only one (5) have passed too.
       expect(texts(checks)).toMatch(
-        /6 tranches of 3 vestings .* 19 FOXSY-5d5f3e in all can be claimed/
+        /6 tranches of 3 vestings\. 19 FOXSY-5d5f3e in all can be claimed/
       );
     } finally {
       later.mockRestore();
@@ -826,7 +831,7 @@ describe('a batch with tranches in the past', () => {
       const inspection = await inspectAction(action, SAFE);
       expect(texts(red(inspection.checks))).toMatch(/at its cliff/);
       expect(texts(inspection.checks)).toMatch(
-        /1 tranche and 1 cliff release of 2 vestings .* 999,994 FOXSY-5d5f3e in all can be claimed/
+        /1 tranche and 1 cliff release of 2 vestings\. 999,994 FOXSY-5d5f3e in all can be claimed/
       );
       renderCard(inspection);
     } finally {
@@ -856,7 +861,11 @@ describe('a batch with tranches in the past', () => {
     ];
     // Built while that date was still within the limit, then read today.
     const action = actionOf(
-      await batch({ entries: old, now: NOW - 2 * DAY, pastConfirmed: true })
+      await batch({
+        entries: old,
+        now: NOW - 2 * DAY,
+        pastTicked: pastKeyOf(old, NOW - 2 * DAY, TOKEN)
+      })
     );
     const viewed = viewedAt(NOW);
     try {

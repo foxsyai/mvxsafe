@@ -106,10 +106,11 @@ export interface VestingInput {
   /** The token's decimals, to say amounts in its units. */
   decimals?: number;
   /**
-   * The proposer ticked that tranches dated at or before now vest at creation
-   * and can be claimed at once. Without it such a batch is refused.
+   * What the proposer ticked as vesting at creation, claimable at once, as
+   * pastKeyOf gives it. A batch with anything in the past is refused unless
+   * this is exactly what is in the past at `now`.
    */
-  pastConfirmed?: boolean;
+  pastTicked?: string;
   /** Seconds; what is dated at or before it vests at creation. Defaults to now. */
   now?: number;
 }
@@ -130,10 +131,29 @@ export declare const trancheSchedule: (
 ) => Schedule;
 export declare const scheduleFromNative: (native: any) => Schedule;
 export declare const entryTotal: (entry: NewVesting) => bigint;
+export interface AtCreation {
+  /** Tranches dated at or before the second, once the cliff has passed. */
+  tranches: number;
+  /** The cliff release, once the cliff has passed. */
+  cliff: bigint;
+  /** What a linear or stepped curve has released. */
+  curve: bigint;
+  /** mvxvest's vested_at at the second: what can be claimed at once. */
+  amount: bigint;
+}
 export declare const vestedAtCreation: (
   entry: NewVesting,
   now: number
-) => { tranches: number; cliff: bigint; amount: bigint };
+) => AtCreation;
+export declare const nextVestingChange: (
+  entries: NewVesting[],
+  after: number
+) => number | null;
+export declare const pastKeyOf: (
+  entries: NewVesting[],
+  now: number,
+  token: string
+) => string;
 export declare const PAST_UNCONFIRMED: string;
 export declare const encodeCreateBatchArgs: (batch: {
   cancelable: boolean;
@@ -187,6 +207,7 @@ export declare const entryIssues: (
   amount?: bigint;
   tranches?: number;
   cliff?: bigint;
+  curve?: bigint;
 }[];
 export declare const batchActionBytes: (input: {
   pin: VestingPin;
