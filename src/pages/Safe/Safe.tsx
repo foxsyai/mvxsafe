@@ -22,7 +22,7 @@ import {
   signAction,
   unsignAction
 } from 'multisig/actions';
-import { clockJumped, nowSeconds, readNetworkClock } from 'multisig/clock';
+import { clockJumped, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
   FAILED_PERFORM_WORDS
@@ -59,7 +59,7 @@ import {
   tokensNotReadLine
 } from 'multisig/reads';
 import { isValidSafeAddress, nameFor } from 'multisig/savedSafes';
-import { nextChangeOf, outOfDate } from 'multisig/vestingCard';
+import { nextChangeOf, outOfDate, secondOf } from 'multisig/vestingCard';
 import { explainWalletFailure } from 'multisig/walletFailure';
 
 const card = 'rounded-xl border border-[#2A2A32] bg-[#121218] p-5';
@@ -507,7 +507,7 @@ const SafeView = ({ address }: { address: string }) => {
   // page blank (review of PR #48).
   const workedOut = (answer: Inspection) => {
     try {
-      return answer.at!(nowSeconds());
+      return answer.at!(secondOf(answer.vesting));
     } catch {
       return uncheckedAction();
     }
@@ -557,10 +557,11 @@ const SafeView = ({ address }: { address: string }) => {
       if (!shownIds.has(Number(id)) || !answer.at) return [];
       const at = nextChangeOf(answer.vesting);
       if (at === null) return [];
-      // A second late, on the network's clock when this computer's is behind
-      // (VEST-04); and not within ten seconds of this card's last working-out.
+      // A second late, on the second the card is judged on: the network's
+      // when this computer's is behind (VEST-04) and for a cancel always
+      // (review of PR #50). Not within ten seconds of its last working-out.
       const from = Math.max(
-        Date.now() + (at + 1 - nowSeconds()) * 1000,
+        Date.now() + (at + 1 - secondOf(answer.vesting)) * 1000,
         (last.get(Number(id)) ?? -Infinity) + DATE_REDRAW_GAP_MS
       );
       return [{ id: Number(id), from }];
@@ -597,7 +598,7 @@ const SafeView = ({ address }: { address: string }) => {
       clockAgain();
       return;
     }
-    if (outOfDate(answer?.vesting, nowSeconds())) {
+    if (outOfDate(answer?.vesting, secondOf(answer?.vesting))) {
       setDatePassed((known) => ({ ...known, [id]: 'date' }));
       if (answer?.at) redraw(id);
       else checkCardAgain(listed);

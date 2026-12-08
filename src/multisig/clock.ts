@@ -62,6 +62,35 @@ export const nowSeconds = () => {
 export const networkAhead = () => nowSeconds() - localSeconds();
 
 /**
+ * The network's second now when it is known and within a day of this
+ * computer's, this computer's otherwise. What a cancel pays back is judged on
+ * it: a cancel has no cautious side, so the later of the two clocks will not
+ * do. Too late a second says more stays the beneficiary's than mvxvest leaves
+ * them (review of PR #50).
+ */
+export const networkNow = () => {
+  const local = localSeconds();
+  const network = networkSeconds();
+  return network !== null && Math.abs(network - local) <= MOST_AHEAD
+    ? network
+    : local;
+};
+
+/** How many seconds this computer's clock is ahead of the network's (0 when it is not). */
+export const networkBehind = () => Math.max(0, localSeconds() - networkNow());
+
+/**
+ * A block's time the network gave with another answer, such as mvxvest's
+ * figures of a vesting. It stands for the network's clock only when that
+ * could not be read (review of PR #50).
+ */
+export const noteNetworkTime = (stamp: number) => {
+  if (anchor || !failed || !Number.isSafeInteger(stamp) || stamp <= 0) return;
+  anchor = { stamp, steady: steady(), wall: Date.now() };
+  failed = false;
+};
+
+/**
  * What cannot be said of the clock: 'apart' when the network's and this
  * computer's differ by more than a day either way, 'unread' when the
  * network's could not be read, '' when the second can be trusted.

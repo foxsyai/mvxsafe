@@ -79,7 +79,17 @@ const vestingBy = (creator: string): VestingState => ({
   beneficiary: ALICE,
   token: TOKEN,
   total: 100n * UNIT,
-  schedule: { start: 0, end: 0, curve: { kind: 'linear' } } as any,
+  // Linear from second 0 to second 5, so 40 of 100 at its timestamp 2, as
+  // mvxvest would count it: a card now checks its count against mvxvest's
+  // and says no figure of its own for a vesting counted otherwise (review of
+  // PR #50).
+  schedule: {
+    start: 0,
+    cliff: 0,
+    cliffAmount: 0n,
+    end: 5,
+    curve: { kind: 'linear' }
+  } as any,
   cancelable: true,
   createdAt: 1,
   claimNonce: 1,

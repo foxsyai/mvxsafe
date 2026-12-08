@@ -44,7 +44,7 @@ import {
   utcMinute,
   VestingFacts
 } from 'multisig/vesting';
-import { nextChangeOf, outOfDate } from 'multisig/vestingCard';
+import { nextChangeOf, outOfDate, secondOf } from 'multisig/vestingCard';
 import { readVestingOfCancelKey, VestingState } from 'multisig/vestingReads';
 import { ALICE, BOB, SAFE } from '../../__audit__/display/fixtures';
 
@@ -218,6 +218,43 @@ describe('a cancel card at a date', () => {
     );
     expect(card.hold).toBe(true);
     expect(card.at!(T + 60).hold).toBe(true);
+    // No figure of mvxsafe's for it: mvxvest's, named as mvxvest's (review
+    // of PR #50).
+    for (const later of [card, card.at!(NEXT)]) {
+      expect(texts(later.checks)).not.toMatch(/not yet vested comes back/);
+      expect(nextChangeOf(later.vesting)).toBeNull();
+    }
+    render(<VestingDetails details={card.vesting!} />);
+    expect(
+      screen.getByText(
+        new RegExp(`vested 5 on ${utcMinute(T)} as mvxvest reports it`)
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/vested by/)).toBeNull();
+  });
+
+  it('a stepped vesting: worked out at each step', async () => {
+    mockVesting.current = {
+      ...tranches,
+      schedule: {
+        start: T - 10 * DAY,
+        cliff: T - 10 * DAY,
+        cliffAmount: 0n,
+        end: T + 10 * DAY,
+        curve: { kind: 'stepped', interval: 5 * DAY }
+      } as Schedule,
+      vested: 5n * UNIT
+    };
+    const card = await inspectAction(await cancelAction(), SAFE);
+    expect(texts(card.checks)).toContain(
+      `4 ${TOKEN} has vested and stays theirs to claim (they have claimed 1 ${TOKEN} already). 5 ${TOKEN} not yet vested comes back`
+    );
+    expect(nextChangeOf(card.vesting)).toBe(T + 5 * DAY);
+    expect(outOfDate(card.vesting, T + 5 * DAY - 1)).toBe(false);
+    expect(outOfDate(card.vesting, T + 5 * DAY)).toBe(true);
+    expect(texts(card.at!(T + 5 * DAY).checks)).toContain(
+      `6.5 ${TOKEN} has vested and stays theirs to claim (they have claimed 1 ${TOKEN} already). 2.5 ${TOKEN} not yet vested comes back`
+    );
   });
 });
 
@@ -245,12 +282,55 @@ describe('the clock of a cancel card', () => {
     expect(card.vesting).toMatchObject({ now: T });
   });
 
-  it('a network clock that could not be read is said in amber', async () => {
-    mockChain.stamp = 0;
+  // Review of PR #50: a cancel has no cautious side. Too late a second says
+  // more stays the beneficiary's than mvxvest leaves them, so a cancel is
+  // judged on the network's clock, whichever is later.
+  const soon = {
+    ...tranches,
+    schedule: trancheSchedule([
+      { time: T - DAY, amount: 4n * UNIT },
+      { time: T + 2 * 3600, amount: 3n * UNIT },
+      { time: T + 30 * DAY, amount: 3n * UNIT }
+    ]),
+    claimed: 0n
+  };
+
+  it("a computer ahead of the network is named; the card is judged on the network's clock", async () => {
+    mockVesting.current = soon;
+    at(T + 3 * 3600);
     const card = await inspectAction(await cancelAction(), SAFE);
-    expect(
-      card.checks.find((check) => /could not be read/.test(check.text))?.tone
-    ).toBe('warn');
+    const lines = texts(card.checks);
+    expect(lines).toContain(
+      `Cancelled as of ${utcMinute(T)} when this card was worked out: 4 ${TOKEN} has vested and stays theirs to claim. 6 ${TOKEN} not yet vested comes back to this safe.`
+    );
+    expect(lines).not.toContain(`: 7 ${TOKEN} has vested`);
+    expect(lines).toMatch(
+      /This computer's clock is 3 hours ahead of the network's\. The dates on this card are judged on the network's clock/
+    );
+    expect(card.vesting).toMatchObject({ now: T });
     expect(card.hold).toBeUndefined();
+    // The page works it out again, times it and checks a press on that clock.
+    expect(secondOf(card.vesting)).toBe(T);
+    expect(outOfDate(card.vesting, secondOf(card.vesting))).toBe(false);
+    expect(nextChangeOf(card.vesting)).toBe(T + 2 * 3600);
+  });
+
+  it("a network clock that could not be read: the vesting's own block time stands for it", async () => {
+    mockVesting.current = soon;
+    mockChain.stamp = 0;
+    at(T + 3 * 3600);
+    const card = await inspectAction(await cancelAction(), SAFE);
+    const lines = texts(card.checks);
+    expect(lines).not.toMatch(/could not be read/);
+    expect(lines).toMatch(/3 hours ahead of the network's/);
+    expect(lines).toContain(`6 ${TOKEN} not yet vested comes back`);
+    expect(card.vesting).toMatchObject({ now: T });
+    expect(card.hold).toBeUndefined();
+  });
+
+  it('a batch is still judged on the later clock: too soon a tranche is the cautious side', async () => {
+    at(T + 3 * 3600);
+    await inspectAction(await cancelAction(), SAFE);
+    expect(secondOf({ kind: 'create' } as any)).toBe(T + 3 * 3600);
   });
 });

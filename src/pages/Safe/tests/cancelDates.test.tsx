@@ -5,10 +5,18 @@
 // it out sends nothing and works the card out again first, as on a batch's
 // card (audit of 8 Dec 2026: cancel cards were never re-read at a date and
 // their press was not held).
-jest.mock(
-  'multisig/network',
-  () => require('../../../multisig/tests/contractsMock').contractsNetworkMock
-);
+jest.mock('multisig/network', () => {
+  const base =
+    require('../../../multisig/tests/contractsMock').contractsNetworkMock;
+  return {
+    ...base,
+    // The network's clock, for a test that reads it.
+    apiFresh: async (path: string) =>
+      path.startsWith('/blocks')
+        ? [{ timestamp: mockChain.stamp }]
+        : base.api(path)
+  };
+});
 jest.mock('lib', () => require('../../../__audit__/display/mocks').libMock);
 jest.mock('multisig/actions', () => ({
   // Kept: whether the card on the screen said what the cancel pays back now
@@ -58,6 +66,7 @@ import { Address } from '@multiversx/sdk-core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { performAction, signAction } from 'multisig/actions';
+import { readNetworkClock, resetNetworkClock } from 'multisig/clock';
 import {
   readContractInfo,
   readHistory,
@@ -71,7 +80,11 @@ import {
   trancheSchedule,
   VestingFacts
 } from 'multisig/vesting';
-import { readVestingOfCancelKey, VestingState } from 'multisig/vestingReads';
+import {
+  readVestingFacts,
+  readVestingOfCancelKey,
+  VestingState
+} from 'multisig/vestingReads';
 import { Safe } from 'pages/Safe/Safe';
 import { ALICE, BOB, CAROL, SAFE } from '../../../__audit__/display/fixtures';
 import { connectAs } from '../../../__audit__/display/mocks';
@@ -88,6 +101,7 @@ const AFTER = MIDNIGHT + 600;
 // After midnight everything has vested and nothing comes back.
 const mockMark = `0 ${TOKEN} not yet vested comes back to this safe`;
 const mockAsked: boolean[] = [];
+const mockChain = { stamp: 0 };
 const mockFacts: VestingFacts = {
   codeHash: V4,
   creationPaused: false,
@@ -212,7 +226,14 @@ beforeEach(() => {
   window.sessionStorage.clear();
   (signAction as jest.Mock).mockClear();
   (performAction as jest.Mock).mockClear();
-  (readVestingOfCancelKey as jest.Mock).mockClear();
+  resetNetworkClock();
+  mockChain.stamp = 0;
+  (readVestingFacts as jest.Mock)
+    .mockReset()
+    .mockImplementation(async () => mockFacts);
+  (readVestingOfCancelKey as jest.Mock)
+    .mockReset()
+    .mockImplementation(async () => mockVesting);
   (readOverview as jest.Mock).mockReset().mockResolvedValue(overview);
   (readPendingActions as jest.Mock)
     .mockReset()
@@ -281,5 +302,38 @@ describe('a cancel card on the screen while a tranche date passes', () => {
     await settle(0);
     expect(performAction).toHaveBeenCalledTimes(1);
     expect(mockAsked).toEqual([true]);
+  });
+
+  // Review of PR #50.
+  it("a count that is not mvxvest's holds Sign", async () => {
+    (readVestingOfCancelKey as jest.Mock).mockImplementation(async () => ({
+      ...mockVesting,
+      vested: 5n * UNIT
+    }));
+    await openAt(BEFORE);
+    expect(says('what this cancel pays back cannot be said here')).toBe(true);
+    expect(says('not yet vested comes back')).toBe(false);
+    expect(button('Sign')).toBeDisabled();
+  });
+
+  it("on a computer ahead of the network, the card and the press go by the network's clock", async () => {
+    // The network is ten minutes before midnight; this computer three hours
+    // ahead, past it.
+    mockChain.stamp = BEFORE;
+    (readVestingFacts as jest.Mock).mockImplementation(async () => {
+      await readNetworkClock();
+      return mockFacts;
+    });
+    await openAt(BEFORE + 3 * 3600);
+    expect(says(`6 ${TOKEN} not yet vested comes back to this safe`)).toBe(
+      true
+    );
+    expect(says("3 hours ahead of the network's")).toBe(true);
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(screen.queryByText(HELD)).not.toBeInTheDocument();
+    expect(signAction).toHaveBeenCalledTimes(1);
+    // Asked on the card that says 6 comes back, not 0.
+    expect(mockAsked).toEqual([false]);
   });
 });

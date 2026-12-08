@@ -146,10 +146,13 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     key back (in **red** when the batch cannot be cancelled);
 - for a cancel: the key, the vesting it stops, what has vested and stays the beneficiary's and
   what comes back to the safe, as of the minute the card was worked out. mvxsafe works them out
-  from the vesting's schedule as mvxvest does; a count that is not mvxvest's is **red** and holds
-  Sign and Carry it out. When a date of the vesting passes, the card is worked out again with no
-  new read. A press on a card that no longer says what the cancel pays back sends nothing and
-  works it out again, as on a batch's card. Its clock lines are a batch's;
+  from the vesting's schedule as mvxvest does; a count that is not mvxvest's is **red**, shows
+  mvxvest's own figure and holds Sign and Carry it out. A cancel has no cautious side, so it is
+  judged on the network's clock, not the later of the two: a computer ahead of the network is
+  told so in **amber**, as one behind it is. When the network's clock cannot be read, the block
+  time mvxvest gives with the vesting stands for it. When a date of the vesting passes, the card
+  is worked out again with no new read. A press on a card that no longer says what the cancel
+  pays back sends nothing and works it out again, as on a batch's card;
 - **red** for the same call to any other contract;
 - **red** for one of mvxvest's keys leaving the safe any other way than its own cancel on mvxvest:
   whoever holds a cancel key can cancel that vesting and take what has not vested. The card says

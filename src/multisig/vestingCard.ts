@@ -8,7 +8,14 @@
 // on them passes (audit of 8 Dec 2026).
 
 import { Address } from '@multiversx/sdk-core';
-import { clockDoubt, networkAhead, nowSeconds } from './clock';
+import {
+  clockDoubt,
+  networkAhead,
+  networkBehind,
+  networkNow,
+  noteNetworkTime,
+  nowSeconds
+} from './clock';
 import { formatUnits, readTokenMeta, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
@@ -65,6 +72,8 @@ export type VestingDetails =
         identifier: string;
         vesting: VestingState | null;
         decimals: number | null;
+        /** mvxvest counts its vested amount otherwise than its schedule: said in red. */
+        miscounted?: boolean;
       }[];
       /**
        * When it was worked out, in seconds: what each vesting has vested and
@@ -124,10 +133,20 @@ export const releasesOf = (tranches: number, cliffs: number, curves = 0) => {
 const runningOf = (details?: VestingDetails): VestingEntry[] => {
   if (!details) return [];
   if (details.kind === 'create') return details.entries;
-  return details.keys.flatMap(({ vesting }) =>
-    vesting && vesting.cancelledAt === 0 ? [vesting] : []
+  return details.keys.flatMap(({ vesting, miscounted }) =>
+    vesting && vesting.cancelledAt === 0 && !miscounted ? [vesting] : []
   );
 };
+
+/**
+ * The second a card is judged on now. A batch: the later of this computer's
+ * clock and the network's, since a tranche said to vest at creation too soon
+ * is the cautious side (VEST-04). A cancel has no cautious side: the
+ * network's, as mvxvest goes by it (review of PR #50). The page works a card
+ * out again, sets its timer and checks a press on this same second.
+ */
+export const secondOf = (details?: VestingDetails): number =>
+  details?.kind === 'cancel' ? networkNow() : nowSeconds();
 
 /**
  * The second after a card was worked out at which what it says has vested
@@ -193,9 +212,18 @@ const warn = (text: string): Check => ({ tone: 'warn', text });
  * hold Sign and Carry it out. Either clock can be the wrong one: the network's
  * is the latest block as the API gives it.
  */
-const clockLines = (what: string): { checks: Check[]; hold: boolean } => {
+const spanOf = (seconds: number) =>
+  seconds >= 7200
+    ? `${Math.round(seconds / 3600)} hours`
+    : `${Math.round(seconds / 60)} minute${Math.round(seconds / 60) === 1 ? '' : 's'}`;
+
+const clockLines = (
+  what: string,
+  onNetwork = false
+): { checks: Check[]; hold: boolean } => {
   const doubt = clockDoubt();
   const behind = networkAhead();
+  const ahead = onNetwork ? networkBehind() : 0;
   if (doubt === 'apart')
     return {
       checks: [
@@ -218,7 +246,16 @@ const clockLines = (what: string): { checks: Check[]; hold: boolean } => {
     return {
       checks: [
         warn(
-          `This computer's clock is ${behind >= 7200 ? `${Math.round(behind / 3600)} hours` : `${Math.round(behind / 60)} minute${Math.round(behind / 60) === 1 ? '' : 's'}`} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
+          `This computer's clock is ${spanOf(behind)} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
+        )
+      ],
+      hold: false
+    };
+  if (ahead >= 60)
+    return {
+      checks: [
+        warn(
+          `This computer's clock is ${spanOf(ahead)} ahead of the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
         )
       ],
       hold: false
@@ -564,11 +601,9 @@ const inspectCancel = async (
     vesting: VestingState | null;
     decimals: number | null;
     lines: Check[];
+    miscounted?: boolean;
   }[] = [];
   let need = 0n;
-  // mvxvest's own count is the one the card is worked out from at any
-  // second: a vesting it counts otherwise cannot be said here.
-  let miscounted = false;
   // A key is one of a kind: the same key twice fails at carry-out (review of
   // PR #26). Each is read once.
   const times = new Map<string, number>();
@@ -621,7 +656,13 @@ const inspectCancel = async (
     const { decimals } = vesting
       ? await readTokenMeta(vesting.token, false)
       : { decimals: null };
-    read.push({ identifier, vesting, decimals, lines });
+    const entry: (typeof read)[number] = {
+      identifier,
+      vesting,
+      decimals,
+      lines
+    };
+    read.push(entry);
     if (!vesting) {
       lines.push(
         bad(
@@ -655,9 +696,12 @@ const inspectCancel = async (
           `This safe did not create vesting #${vesting.id}: ${vesting.creator} did, and its cancel key was sent here. Anyone can create a vesting with any beneficiary and label, so make sure this is the one the board means to cancel.`
         )
       );
+    // mvxvest's own count is the one the card is worked out from at any
+    // second: a vesting it counts otherwise cannot be said here. No figure
+    // of mvxsafe's is shown for it (review of PR #50).
     const counted = vestedAtCreation(vesting, vesting.timestamp).amount;
     if (counted !== vesting.vested) {
-      miscounted = true;
+      entry.miscounted = true;
       lines.push(
         bad(
           `mvxvest says ${amountIn(vesting.vested, vesting.token, decimals)} of vesting #${vesting.id} had vested on ${when(vesting.timestamp)}, where mvxsafe works out ${amountIn(counted, vesting.token, decimals)} from its schedule: what this cancel pays back cannot be said here. Do not sign it; check it in the explorer with every board member.`
@@ -666,15 +710,25 @@ const inspectCancel = async (
     }
   }
 
+  const running = read.filter(
+    ({ vesting }) => vesting && vesting.cancelledAt === 0
+  );
+  // The block time mvxvest gave with a vesting's figures stands for the
+  // network's clock when that could not be read (review of PR #50).
+  if (clockDoubt() === 'unread' && running.length > 0)
+    noteNetworkTime(
+      Math.max(...running.map(({ vesting }) => vesting!.timestamp))
+    );
+
   // What a cancel pays back is worked out from the schedule read, as mvxvest
   // works it out at the block that carries it out, so a date that passes
   // needs no new read (audit of 8 Dec 2026).
   const early = [...checks];
   const judge = (now: number): VestingInspection => {
     const checks: Check[] = [...early];
-    for (const { identifier, vesting, decimals, lines } of read) {
+    for (const { identifier, vesting, decimals, lines, miscounted } of read) {
       checks.push(...lines);
-      if (!vesting || vesting.cancelledAt > 0) continue;
+      if (!vesting || vesting.cancelledAt > 0 || miscounted) continue;
       const vested = vestedAtCreation(vesting, now).amount;
       const outcome = cancelOutcome({ ...vesting, vested });
       checks.push(
@@ -683,22 +737,21 @@ const inspectCancel = async (
         )
       );
     }
-    const clock = clockLines('what has vested');
-    if (read.some(({ vesting }) => vesting && vesting.cancelledAt === 0))
-      checks.push(...clock.checks);
+    const clock = clockLines('what has vested', true);
+    if (running.length > 0) checks.push(...clock.checks);
     const held =
-      miscounted ||
-      (clock.hold &&
-        read.some(({ vesting }) => vesting && vesting.cancelledAt === 0));
+      read.some(({ miscounted }) => miscounted) ||
+      (clock.hold && running.length > 0);
     return {
       checks,
       details: {
         kind: 'cancel',
         contract: call.contract,
-        keys: read.map(({ identifier, vesting, decimals }) => ({
+        keys: read.map(({ identifier, vesting, decimals, miscounted }) => ({
           identifier,
           vesting,
-          decimals
+          decimals,
+          ...(miscounted ? { miscounted } : {})
         })),
         now
       },
@@ -707,7 +760,7 @@ const inspectCancel = async (
       ...(held ? { hold: true } : {})
     };
   };
-  return judge(readAt ?? nowSeconds());
+  return judge(readAt ?? networkNow());
 };
 
 // Address is used to read a beneficiary as a contract in the details.
