@@ -3,7 +3,7 @@
 // wrong time zone, a clock never set) showed a tranche that had passed on the
 // network as one still to come, with Sign live (audit of 8 Dec 2026,
 // VEST-04). So the vestings are judged on the later of the two clocks: this
-// computer's, or the network's as its latest block gives it.
+// computer's or the network's as its latest block gives it.
 
 import { apiFresh } from './network';
 
@@ -20,7 +20,7 @@ const MOST_AHEAD = 86400;
 const steady = () =>
   typeof performance !== 'undefined' ? performance.now() : Date.now();
 
-// The latest block's time, and when it was read on both clocks.
+// The latest block's time and when it was read on both clocks.
 let anchor: { stamp: number; steady: number; wall: number } | null = null;
 let reading: Promise<void> | null = null;
 
@@ -33,7 +33,7 @@ const readRecently = () => {
   );
 };
 
-/** The second it is now: this computer's, or the network's when that is later. */
+/** The second it is now: this computer's or the network's when that is later. */
 export const nowSeconds = () => {
   const local = Math.floor(Date.now() / 1000);
   if (!anchor) return local;
@@ -42,7 +42,7 @@ export const nowSeconds = () => {
   return gap > 0 && gap <= MOST_AHEAD ? network : local;
 };
 
-/** How many seconds the network's clock is ahead of this computer's, or 0. */
+/** How many seconds the network's clock is ahead of this computer's (0 when it is not). */
 export const networkAhead = () => nowSeconds() - Math.floor(Date.now() / 1000);
 
 /**

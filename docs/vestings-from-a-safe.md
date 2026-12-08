@@ -114,8 +114,8 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
   - the safe's balances and whether it can receive the keys;
   - tranches dated in the past, in **amber**, as information: they vest at creation. The list
     marks each one "vests at creation" and says what each vesting can claim as soon as it is
-    created. One line says it for the whole batch, and every batch says the minute it was worked
-    out as of. A tranche whose date passes before the action is carried out vests at creation too.
+    created. One line says it for the whole batch. Every batch says the minute it was worked out
+    as of. A tranche whose date passes before the action is carried out vests at creation too.
     When a date on the card passes while it is open, the card is worked out again from the batch
     it already holds, with no new read, by itself at most every ten seconds. A press on Sign or
     Carry it out on a card that no longer says what would vest sends nothing and works it out

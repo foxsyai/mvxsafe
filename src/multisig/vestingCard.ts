@@ -124,7 +124,7 @@ const LINEAR_DRIFT_SECONDS = 60;
 /**
  * Whether what a batch card says vests at creation is no longer what would at
  * `now`: a tranche, a cliff, a step or the end has passed since the card was
- * worked out, or a linear share has grown for more than a minute. Sign and
+ * worked out or a linear share has grown for more than a minute. Sign and
  * Carry it out are held on such a card until it has been worked out again,
  * whatever the curve (VEST-02, audit of 8 Dec 2026).
  */

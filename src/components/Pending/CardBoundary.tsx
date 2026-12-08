@@ -15,8 +15,8 @@ interface State {
 
 /**
  * Around what a card shows under its sentence. Whatever throws while it is
- * drawn is said in red on that card, and the page holds its Sign and Carry it
- * out; every other card stays, and Discard stays on this one. The app had no
+ * drawn is said in red on that card and the page holds its Sign and Carry it
+ * out. Every other card stays; Discard stays on this one. The app had no
  * boundary at all: one hand-built proposal with a date past any calendar
  * blanked the whole page of its safe for every visitor, Discard included
  * (VEST-01, audit of 8 Dec 2026).

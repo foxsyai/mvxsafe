@@ -493,7 +493,7 @@ const SafeView = ({ address }: { address: string }) => {
   // When a date on one of its vestings passes, the card is worked out again
   // from the batch it already holds, with no read: only the clock has changed
   // (PTD-03, review of PR #47). Reading it again cost five queries of mvxvest a
-  // card and a date, and twenty cards made a hundred a minute (VEST-03, audit
+  // card and a date: twenty cards made a hundred a minute (VEST-03, audit
   // of 8 Dec 2026). By itself at most every ten seconds a card; a press is held
   // whenever the card no longer says what would vest (VEST-02).
   const redrawnAt = useRef(new Map<number, number>());

@@ -205,7 +205,7 @@ export const vestedAtCreation = (entry, now) => {
  * The first second after `after` at which what vests at creation changes for
  * any of these vestings, or null when it no longer does: the cliff, each
  * tranche date, each step and the end. A linear curve (built by hand only)
- * releases every second; only its cliff and end count here, and its share is
+ * releases every second; only its cliff and end count here. Its share is
  * said as of the second the card was worked out. What the page uses to work a
  * card out again when a date on it passes (PTD-03, review of PR #47), from
  * the batch it holds and with no read, so a step of one second costs the
@@ -557,7 +557,7 @@ export const formatRawAmount = (raw, decimals) => {
 };
 
 // The last second a Date can hold (8.64e15 ms). A batch built by hand can
-// carry any u64 as a date: past this one toISOString throws, and a card that
+// carry any u64 as a date: past this one toISOString throws. A card that
 // threw while it was drawn blanked the whole page of its safe (VEST-01, audit
 // of 8 Dec 2026).
 const LAST_DATE_SECOND = 8640000000000;
