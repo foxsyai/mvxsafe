@@ -27,7 +27,9 @@ import { proposeCancelVesting, proposeVestings } from 'multisig/actions';
 import {
   batchBudget,
   mvxvestFor,
+  pastKeyOf,
   trancheSchedule,
+  VESTING_LIMITS,
   VestingFacts
 } from 'multisig/vesting';
 import type { HeldCancelKey, VestingState } from 'multisig/vestingReads';
@@ -93,6 +95,20 @@ const rows = (text: string) =>
 const propose = () => screen.getByRole('button', { name: 'Propose' });
 
 describe('Create vestings', () => {
+  // Review of PR #47: the tip said 49 vestings without cancel keys, where the
+  // form takes at most 48 (the batch limit since the audit of 6 Nov 2026).
+  it('its tip gives the limits the form keeps', async () => {
+    await renderVesting();
+    for (const tip of screen.getAllByRole('button', { name: 'What is this?' }))
+      fireEvent.click(tip);
+    expect(
+      screen.getByText(/cancelable vestings per proposal/).textContent
+    ).toContain(
+      `At most ${VESTING_LIMITS.batchCancelable} cancelable vestings per proposal, ${VESTING_LIMITS.batch} otherwise.`
+    );
+    expect(VESTING_LIMITS.batch).toBe(48);
+  });
+
   it('shows the signers every vesting, then proposes exactly the rows', async () => {
     await renderVesting();
     rows(
@@ -138,10 +154,26 @@ describe('Create vestings', () => {
     ]);
   });
 
-  it('refuses a date in the past before anything reaches the wallet', async () => {
+  // This test once refused any date in the past ("is in the past"). Since the
+  // brief of 8 Dec 2026 (past tranche dates) a recent past date is a choice
+  // the proposer can tick (the tests below), so a date years back is now
+  // refused by the typing-mistake guard instead, ticked or not.
+  it('refuses a date more than 400 days back before anything reaches the wallet, even ticked', async () => {
     await renderVesting();
     rows(`${ALICE}, 2020-05-01, 4`);
-    expect(screen.getByText(/is in the past/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /more than 400 days in the past, which looks like a typing mistake/
+      )
+    ).toBeInTheDocument();
+    expect(propose()).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/Some tranches are in the past/));
+    expect(
+      screen.getByLabelText(/Some tranches are in the past/)
+    ).toBeChecked();
+    expect(
+      screen.getByText(/more than 400 days in the past/)
+    ).toBeInTheDocument();
     expect(propose()).toBeDisabled();
   });
 
@@ -460,5 +492,166 @@ describe('the holdings', () => {
     );
     await act(async () => undefined);
     expect(readHeldCancelKeys).not.toHaveBeenCalled();
+  });
+});
+
+// Past tranche dates (brief of 8 Dec 2026): an agreement can date a tranche
+// before the vesting is created. The form takes it as an explicit choice: it
+// says what each vesting and the batch can claim at once, and Propose waits
+// for a tick that stands for exactly those tranches.
+describe('Create vestings with tranches in the past', () => {
+  const DAY = 86400;
+  const today = Math.floor(Date.now() / 1000 / DAY) * DAY;
+  /** A day as the rows take it: midnight UTC, `offset` days from today's. */
+  const day = (offset: number) =>
+    new Date((today + offset * DAY) * 1000).toISOString().slice(0, 10);
+  const pastRows = [
+    `${ALICE}, ${day(-30)}, 4`,
+    `${ALICE}, ${day(200)}, 6`,
+    `${BOB}, ${day(-60)}, 1`,
+    `${BOB}, ${day(-30)}, 2`,
+    `${BOB}, ${day(200)}, 3`
+  ].join('\n');
+  const tick = () => screen.getByLabelText(/Some tranches are in the past/);
+
+  it('says what each vesting and the batch can claim at once, and proposes only once ticked', async () => {
+    await renderVesting();
+    rows(pastRows);
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 4 FOXSY-5d5f3e (1 tranche)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 3 FOXSY-5d5f3e (2 tranches)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created, in all: 7 FOXSY-5d5f3e (3 tranches of 2 vestings)'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('(vests at creation)')).toHaveLength(3);
+    expect(tick()).not.toBeChecked();
+    expect(screen.getByText(/Tick the box to confirm it/)).toBeInTheDocument();
+    expect(propose()).toBeDisabled();
+
+    fireEvent.click(tick());
+    expect(screen.queryByText(/Tick the box/)).not.toBeInTheDocument();
+    expect(propose()).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(propose());
+    });
+    expect(proposeVestings).toHaveBeenCalledTimes(1);
+    const [, , input] = (proposeVestings as jest.Mock).mock.calls[0];
+    // What was ticked, not a yes: the builder compares it again when it
+    // builds (PTD-05 of the review of PR #47).
+    expect(input.pastTicked).toBe(
+      pastKeyOf(input.entries, Math.floor(Date.now() / 1000), TOKEN)
+    );
+    expect(input.pastTicked).not.toBe('');
+    expect(input.entries).toEqual([
+      {
+        beneficiary: ALICE,
+        schedule: trancheSchedule([
+          { time: today - 30 * DAY, amount: 4n * UNIT },
+          { time: today + 200 * DAY, amount: 6n * UNIT }
+        ])
+      },
+      {
+        beneficiary: BOB,
+        schedule: trancheSchedule([
+          { time: today - 60 * DAY, amount: UNIT },
+          { time: today - 30 * DAY, amount: 2n * UNIT },
+          { time: today + 200 * DAY, amount: 3n * UNIT }
+        ])
+      }
+    ]);
+  });
+
+  it('a tick stands only for the tranches it was given: other rows untick it', async () => {
+    await renderVesting();
+    rows(pastRows);
+    fireEvent.click(tick());
+    expect(propose()).toBeEnabled();
+    rows(`${pastRows}\n${BOB}, ${day(-10)}, 1`);
+    expect(tick()).not.toBeChecked();
+    expect(propose()).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 4 FOXSY-5d5f3e (3 tranches)'
+      )
+    ).toBeInTheDocument();
+    // All in the future: no box at all, and nothing to tick.
+    rows(`${ALICE}, ${day(200)}, 6`);
+    expect(screen.queryByLabelText(/Some tranches are in the past/)).toBeNull();
+    expect(screen.queryByText('(vests at creation)')).toBeNull();
+    expect(propose()).toBeEnabled();
+  });
+
+  // Review of PR #47 (low): the tick's key held raw amounts only, so moving
+  // the token select to another token with the same decimals kept the box
+  // ticked, on a confirmation given for the first token.
+  it('a tick stands for one token: picking another token unticks it', async () => {
+    const OTHER = 'OTHER-a1b2c3';
+    render(
+      <VestingForm
+        safe={SAFE}
+        signer={signer}
+        tokens={[
+          ...tokens,
+          { ...tokens[0], identifier: OTHER, ticker: 'OTHER', name: 'Other' }
+        ]}
+        onProposed={() => undefined}
+      />
+    );
+    await act(async () => undefined);
+    rows(pastRows);
+    fireEvent.click(tick());
+    expect(propose()).toBeEnabled();
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox'), {
+        target: { value: OTHER }
+      });
+    });
+    expect(tick()).not.toBeChecked();
+    expect(propose()).toBeDisabled();
+    expect(
+      screen.getByText(
+        `Claimable as soon as it is created, in all: 7 ${OTHER} (3 tranches of 2 vestings)`
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('asks again when a tranche date passes between the form and Propose', async () => {
+    const soon = Date.UTC(year, 4, 1) / 1000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue((soon - 10) * 1000);
+    try {
+      await renderVesting();
+      rows(
+        [`${ALICE}, ${year}-05-01, 4`, `${ALICE}, ${year}-11-01, 6`].join('\n')
+      );
+      expect(
+        screen.queryByLabelText(/Some tranches are in the past/)
+      ).toBeNull();
+      expect(propose()).toBeEnabled();
+      clock.mockReturnValue((soon + 10) * 1000);
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      expect(proposeVestings).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(/A tranche date has passed since this was shown/)
+      ).toBeInTheDocument();
+      expect(tick()).not.toBeChecked();
+      expect(
+        screen.getByText(
+          'Claimable as soon as it is created: 4 FOXSY-5d5f3e (1 tranche)'
+        )
+      ).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

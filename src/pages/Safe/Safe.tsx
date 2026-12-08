@@ -57,6 +57,7 @@ import {
   tokensNotReadLine
 } from 'multisig/reads';
 import { isValidSafeAddress, nameFor } from 'multisig/savedSafes';
+import { nextChangeOf } from 'multisig/vestingCard';
 import { explainWalletFailure } from 'multisig/walletFailure';
 
 const card = 'rounded-xl border border-[#2A2A32] bg-[#121218] p-5';
@@ -68,6 +69,9 @@ const HOLDINGS_ROWS = 20;
 // How long the cards' buttons wait after the cards changed places, so that a
 // press aimed at one card cannot land on the one that just took its place.
 const SETTLE_MS = 1500;
+// The least time between two reads of one card that a passing date starts by
+// itself: a hand-built batch can date its tranches a second apart.
+const DATE_READ_GAP_MS = 60000;
 
 /**
  * The route. It refuses anything that is not an address before touching the
@@ -107,6 +111,11 @@ const SafeView = ({ address }: { address: string }) => {
   // How far that list reaches, and what the cards' own checks found.
   const [coverage, setCoverage] = useState<PendingCoverage | null>(null);
   const [cardChecks, setCardChecks] = useState<Record<number, Inspection>>({});
+  // Cards whose Sign or Carry it out was held because a date on them passed
+  // since they were read: they are read again first (PTD-03, review of PR #47).
+  const [datePassed, setDatePassed] = useState<Record<number, boolean>>({});
+  // Set again when a date is further off than one timer can wait.
+  const [rearm, setRearm] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
   const [allTokens, setAllTokens] = useState(false);
@@ -474,6 +483,104 @@ const SafeView = ({ address }: { address: string }) => {
     }
   };
 
+  // What vests at creation is said as of the second a card was read. When a
+  // date on one of its vestings passes, the card is read again by itself; a
+  // press that comes first is held until it has been (PTD-03, review of PR
+  // #47). One read of a card at a time, and by itself at most once a minute,
+  // whatever dates a hand-built batch carries; nothing is forgotten from the
+  // cache, since only the clock has changed (re-review of PR #47).
+  const dateReads = useRef({
+    inflight: new Set<number>(),
+    last: new Map<number, number>()
+  });
+  const readForDate = async (listed: PendingAction) => {
+    const { inflight, last } = dateReads.current;
+    if (inflight.has(listed.actionId)) return;
+    inflight.add(listed.actionId);
+    last.set(listed.actionId, Date.now());
+    try {
+      const found = await readCardChecks(address, listed);
+      if (alive.current)
+        setCardChecks((known) => ({ ...known, [listed.actionId]: found }));
+    } finally {
+      inflight.delete(listed.actionId);
+    }
+  };
+  // The latest lists, for the timer.
+  const listedRef = useRef<{
+    list: PendingAction[];
+    wanted: PendingAction | null;
+  }>({ list: [], wanted: null });
+  listedRef.current = { list: pending ?? [], wanted };
+  const readAgainAt = useRef<(id: number) => void>(() => undefined);
+  readAgainAt.current = (id: number) => {
+    const { list, wanted: one } = listedRef.current;
+    const listed =
+      list.find((action) => action.actionId === id) ??
+      (one?.actionId === id ? one : undefined);
+    if (listed) readForDate(listed);
+  };
+  useEffect(() => {
+    const { last } = dateReads.current;
+    // Only the cards on the page: one carried out or discarded keeps its
+    // answer, and waiting on it would set the timer again at once, without
+    // end (re-review of PR #47).
+    const shownIds = new Set([
+      ...(pending ?? []).map((action) => action.actionId),
+      ...(wanted ? [wanted.actionId] : [])
+    ]);
+    const due = Object.entries(cardChecks).flatMap(([id, answer]) => {
+      if (!shownIds.has(Number(id))) return [];
+      const at = nextChangeOf(answer.vesting);
+      if (at === null) return [];
+      // A second late, so the read sees the date as passed; and not within a
+      // minute of this card's last read for a date.
+      const from = Math.max(
+        (at + 1) * 1000,
+        (last.get(Number(id)) ?? -Infinity) + DATE_READ_GAP_MS
+      );
+      return [{ id: Number(id), from }];
+    });
+    if (due.length === 0) return;
+    const from = Math.min(...due.map((card) => card.from));
+    // A timer waits about 24 days at most: a later date sets it again then.
+    const timer = setTimeout(
+      () => {
+        const now = Date.now();
+        for (const card of due)
+          if (card.from <= now) {
+            // Counted as tried whether or not a read starts: one still under
+            // way is not tried again for a minute.
+            last.set(card.id, now);
+            readAgainAt.current(card.id);
+          }
+        // Set again: for a card still due, or a date further off.
+        setRearm((count) => count + 1);
+      },
+      Math.min(2 ** 31 - 1, Math.max(0, from - Date.now()))
+    );
+    return () => clearTimeout(timer);
+  }, [cardChecks, rearm, pending, wanted]);
+
+  // True when a date on this card has passed since it was read: what it says
+  // vests at creation is no longer what would.
+  const passedSinceRead = (answer?: Inspection) => {
+    const at = nextChangeOf(answer?.vesting);
+    return at !== null && at <= Math.floor(Date.now() / 1000);
+  };
+
+  // Sign and Carry it out: the wallet is asked only on a card that says what
+  // vests at creation now.
+  const press = (listed: PendingAction, work: () => Promise<unknown>) => {
+    if (passedSinceRead(cardChecks[listed.actionId])) {
+      setDatePassed((known) => ({ ...known, [listed.actionId]: true }));
+      readForDate(listed);
+      return;
+    }
+    setDatePassed((known) => ({ ...known, [listed.actionId]: false }));
+    run(listed.actionId, work);
+  };
+
   // A different safe or a different wallet: what was known about the role no
   // longer applies until it has been read again.
   useEffect(() => {
@@ -776,6 +883,14 @@ const SafeView = ({ address }: { address: string }) => {
           }
         />
 
+        {datePassed[action.actionId] && (
+          <p className='mt-2 text-xs text-[#FBBF24]'>
+            A tranche date has passed since this card was read, so nothing was
+            sent and the card is read again. Check what vests at creation now,
+            then press again.
+          </p>
+        )}
+
         {checksFailed && (
           <button
             type='button'
@@ -824,7 +939,7 @@ const SafeView = ({ address }: { address: string }) => {
                       held
                     }
                     onClick={() =>
-                      run(action.actionId, () =>
+                      press(listed, () =>
                         signAction(signer, address, action.actionId)
                       )
                     }
@@ -853,7 +968,7 @@ const SafeView = ({ address }: { address: string }) => {
                     Boolean(gas.problem)
                   }
                   onClick={() =>
-                    run(action.actionId, () =>
+                    press(listed, () =>
                       performAction(
                         signer,
                         address,

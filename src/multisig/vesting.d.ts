@@ -105,7 +105,13 @@ export interface VestingInput {
   entries: NewVesting[];
   /** The token's decimals, to say amounts in its units. */
   decimals?: number;
-  /** Seconds; the dates must be after it. Defaults to now. */
+  /**
+   * What the proposer ticked as vesting at creation, claimable at once, as
+   * pastKeyOf gives it. A batch with anything in the past is refused unless
+   * this is exactly what is in the past at `now`.
+   */
+  pastTicked?: string;
+  /** Seconds; what is dated at or before it vests at creation. Defaults to now. */
   now?: number;
 }
 
@@ -118,12 +124,37 @@ export declare const VESTING_LIMITS: {
   tranches: number;
   labelBytes: number;
   horizonSeconds: number;
+  pastSeconds: number;
 };
 export declare const trancheSchedule: (
   tranches: { time: number; amount: bigint }[]
 ) => Schedule;
 export declare const scheduleFromNative: (native: any) => Schedule;
 export declare const entryTotal: (entry: NewVesting) => bigint;
+export interface AtCreation {
+  /** Tranches dated at or before the second, once the cliff has passed. */
+  tranches: number;
+  /** The cliff release, once the cliff has passed. */
+  cliff: bigint;
+  /** What a linear or stepped curve has released. */
+  curve: bigint;
+  /** mvxvest's vested_at at the second: what can be claimed at once. */
+  amount: bigint;
+}
+export declare const vestedAtCreation: (
+  entry: NewVesting,
+  now: number
+) => AtCreation;
+export declare const nextVestingChange: (
+  entries: NewVesting[],
+  after: number
+) => number | null;
+export declare const pastKeyOf: (
+  entries: NewVesting[],
+  now: number,
+  token: string
+) => string;
+export declare const PAST_UNCONFIRMED: string;
 export declare const encodeCreateBatchArgs: (batch: {
   cancelable: boolean;
   label: string;
@@ -170,7 +201,14 @@ export declare const entryIssues: (
     payableContracts?: string[];
     format?: (raw: bigint) => string;
   }
-) => { kind: IssueKind; text: string }[];
+) => {
+  kind: IssueKind;
+  text: string;
+  amount?: bigint;
+  tranches?: number;
+  cliff?: bigint;
+  curve?: bigint;
+}[];
 export declare const batchActionBytes: (input: {
   pin: VestingPin;
   safe: string;
