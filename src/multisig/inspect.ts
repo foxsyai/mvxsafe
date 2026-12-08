@@ -903,7 +903,7 @@ export const inspectCall = async (
   }
   if (!vesting?.details)
     return { checks, perform, ...(held ? { hold: true } : {}) };
-  // A batch's own lines are the only ones that change with the time.
+  // A vesting action's own lines are the only ones that change with the time.
   const before = checks.slice(0, vestingFrom);
   const after = checks.slice(vestingFrom + vesting.checks.length);
   const composed = (part: VestingInspection): Inspection => {

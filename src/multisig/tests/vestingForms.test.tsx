@@ -612,6 +612,10 @@ describe('Create vestings with tranches in the past', () => {
     it('clocks more than a day apart: nothing is proposed', async () => {
       await openWith(today + 3 * DAY);
       expect(screen.getByText(APART)).toBeInTheDocument();
+      // Either clock can be the wrong one (audit of 8 Dec 2026).
+      expect(screen.getByText(APART).textContent).toMatch(
+        /Check this computer's clock and set it if it is wrong, then load this page again\. If it is right, the time the MultiversX API gives is off: try again later\./
+      );
       expect(propose()).toBeDisabled();
     });
 

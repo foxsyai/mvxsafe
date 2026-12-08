@@ -5,10 +5,18 @@
 // Carry it out sends nothing and reads the card again first (PTD-03 of the
 // review of PR #47, past tranche dates, 8 Dec 2026). One read of a card at a
 // time, and by itself at most once a minute (re-review of PR #47).
-jest.mock(
-  'multisig/network',
-  () => require('../../../multisig/tests/contractsMock').contractsNetworkMock
-);
+jest.mock('multisig/network', () => {
+  const base =
+    require('../../../multisig/tests/contractsMock').contractsNetworkMock;
+  return {
+    ...base,
+    // The network's clock, for a test that reads it.
+    apiFresh: async (path: string) =>
+      path.startsWith('/blocks')
+        ? [{ timestamp: mockChain.stamp }]
+        : base.api(path)
+  };
+});
 jest.mock('lib', () => require('../../../__audit__/display/mocks').libMock);
 jest.mock('multisig/actions', () => ({
   // Kept: whether the card on the screen marked the tranche when the wallet
@@ -67,6 +75,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { performAction, signAction } from 'multisig/actions';
+import { readNetworkClock, resetNetworkClock } from 'multisig/clock';
 import { inspectAction } from 'multisig/inspect';
 import { topEncode } from 'multisig/legacyCalls';
 import {
@@ -94,6 +103,7 @@ const TOKEN = 'WEGLD-a28c59';
 const pin = mvxvestFor('devnet')!;
 const mockMark = '(vests at creation)';
 const mockAsked: boolean[] = [];
+const mockChain = { stamp: 0 };
 // How mvxvest answers: at once, unless a test makes it take its time.
 const mockFactsRead: { next: () => Promise<VestingFacts> } = {
   next: async () => mockFacts
@@ -212,6 +222,8 @@ beforeEach(() => {
   (signAction as jest.Mock).mockClear();
   (inspectAction as jest.Mock).mockClear();
   mockFactsRead.next = async () => mockFacts;
+  resetNetworkClock();
+  mockChain.stamp = 0;
   (performAction as jest.Mock).mockClear();
   (readOverview as jest.Mock).mockReset().mockResolvedValue(overview);
   (readPendingActions as jest.Mock)
@@ -306,6 +318,33 @@ describe('a card on the screen while a tranche date passes', () => {
     ).toBeInTheDocument();
     expect(button('Sign')).toBeDisabled();
     expect(screen.getByText('Check again')).toBeInTheDocument();
+  });
+
+  // Fifth review of PR #50: a form's read finds the clocks more than a day
+  // apart while no card is worked out again.
+  it('a press after a read found the clocks a day apart sends nothing and says why', async () => {
+    mockChain.stamp = BEFORE;
+    mockFactsRead.next = async () => {
+      await readNetworkClock();
+      return mockFacts;
+    };
+    await openAt(BEFORE);
+    expect(button('Sign')).toBeEnabled();
+    await settle(61000);
+    mockChain.stamp = BEFORE + 61 + 2 * DAY;
+    await act(async () => {
+      await readNetworkClock();
+    });
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(signAction).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        /Nothing was sent: worked out at that moment, this card could not be/
+      )
+    ).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/differ by more than a day/);
+    expect(button('Sign')).toBeDisabled();
   });
 
   it('a card with no date to come sets no timer and holds no press', async () => {

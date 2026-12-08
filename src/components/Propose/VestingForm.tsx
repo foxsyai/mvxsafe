@@ -57,7 +57,7 @@ const DATE_PASSED =
 // What vests at creation cannot be said on clocks a day apart (review of PR
 // #48): nothing is proposed on them.
 const CLOCKS_APART =
-  "This computer's clock and the network's differ by more than a day, so what vests at creation cannot be said. Set this computer's clock, then load this page again.";
+  "This computer's clock and the network's differ by more than a day, so what vests at creation cannot be said. Check this computer's clock and set it if it is wrong, then load this page again. If it is right, the time the MultiversX API gives is off: try again later.";
 const CLOCK_UNREAD =
   "The network's clock could not be read: the dates here are judged on this computer's clock alone.";
 

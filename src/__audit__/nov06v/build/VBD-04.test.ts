@@ -95,8 +95,10 @@ const vestingOf = (tranches: number, id: number): VestingState => {
       amount: UNIT
     }))
   );
-  const vested =
-    BigInt(Math.floor(tranches / 2) + (tranches === 1 ? 0 : 1)) * UNIT;
+  // The tranches dated at or before NOW, as mvxvest counts them: a card now
+  // checks its own count against mvxvest's (audit of 8 Dec 2026): a lone
+  // tranche at NOW has vested.
+  const vested = BigInt(Math.floor(tranches / 2) + 1) * UNIT;
   return {
     id,
     creator: SAFE,

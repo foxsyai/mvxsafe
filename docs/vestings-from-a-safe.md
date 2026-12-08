@@ -129,9 +129,11 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     latest block (believed up to a day ahead). A computer more than a minute behind is told so on
     the card, in **amber**. So is a network clock that could not be read, on the card and in the
     form. Clocks more than a day apart are **red**: Sign, Carry it out and Propose are held, also
-    when the read at Propose is the first to find them apart. A computer that slept or had its
-    clock set while the page was open reads the network's clock again before a press goes through
-    and when the page is shown again;
+    when the read at Propose is the first to find them apart. Either clock can be the wrong one:
+    the line asks to check this computer's clock and says that when it is right, the time the
+    MultiversX API gives is off. A computer that slept or had its clock set while the page was
+    open reads the network's clock again before a press goes through and when the page is shown
+    again;
   - a batch that cannot be cancelled, in **amber**;
   - in **red**, every rule of the form a batch built by hand breaks: a release at a cliff on top of
     the tranches (also listed as a line of its own), another curve, a label, limit, date or total
@@ -142,8 +144,20 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     the fee. The payments are added up per token, as mvxvest adds them;
   - in **amber**, a beneficiary that is a contract: it can claim only if its own code can send the
     key back (in **red** when the batch cannot be cancelled);
-- for a cancel: the key, the vesting it stops, what has vested and stays the beneficiary's, and
-  what comes back to the safe now;
+- for a cancel: the key, the vesting it stops, what has vested and stays the beneficiary's and what
+  comes back to the safe, as of the minute the card was worked out. mvxsafe works them out from the
+  vesting's schedule as mvxvest does; a count that is not mvxvest's is **red**, shows mvxvest's own
+  figure and holds Sign and Carry it out. A cancel has no cautious side, so it is judged on the
+  network's clock, not the later of the two: a computer ahead of the network is told so in
+  **amber**, as one behind it is. The block time mvxvest gives with the vesting moves the network's
+  clock forward when it is later and stands for it when it cannot be read. A later read of the API's
+  latest block does not take the clock below it. A card worked out before the second of mvxvest's
+  own figures is **red** and held. A clock lost later (a computer that slept, then a read that
+  failed) leaves the card with no figure of mvxsafe's: it is **red** and held until the page is
+  loaded again. When a date of the vesting passes, the card is worked out again with no new read. A
+  press on a card that no longer says what the cancel pays back sends nothing and works it out
+  again, as on a batch's card; so does a press on a card that, worked out at that moment, would be
+  held. A stepped share with steps of a minute or less stands a minute, as a linear one does;
 - **red** for the same call to any other contract;
 - **red** for one of mvxvest's keys leaving the safe any other way than its own cancel on mvxvest:
   whoever holds a cancel key can cancel that vesting and take what has not vested. The card says

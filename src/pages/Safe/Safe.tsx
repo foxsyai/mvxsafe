@@ -22,7 +22,7 @@ import {
   signAction,
   unsignAction
 } from 'multisig/actions';
-import { clockJumped, nowSeconds, readNetworkClock } from 'multisig/clock';
+import { clockJumped, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
   FAILED_PERFORM_WORDS
@@ -59,7 +59,7 @@ import {
   tokensNotReadLine
 } from 'multisig/reads';
 import { isValidSafeAddress, nameFor } from 'multisig/savedSafes';
-import { nextChangeOf, outOfDate } from 'multisig/vestingCard';
+import { nextChangeOf, outOfDate, secondOf } from 'multisig/vestingCard';
 import { explainWalletFailure } from 'multisig/walletFailure';
 
 const card = 'rounded-xl border border-[#2A2A32] bg-[#121218] p-5';
@@ -117,9 +117,10 @@ const SafeView = ({ address }: { address: string }) => {
   // since they were worked out: they are worked out again first (PTD-03,
   // review of PR #47; VEST-02).
   // Why: a date passed or this computer's clock moved (it slept or was set)
-  // and the network's is read again first (review of PR #48).
+  // and the network's is read again first (review of PR #48). 'held': the
+  // card worked out now would be held (review of PR #50).
   const [datePassed, setDatePassed] = useState<
-    Record<number, '' | 'date' | 'clock'>
+    Record<number, '' | 'date' | 'clock' | 'held'>
   >({});
   // Cards whose checks threw while drawn, with the answer they threw on: Sign
   // and Carry it out stay held until the card is read again (VEST-01).
@@ -493,10 +494,11 @@ const SafeView = ({ address }: { address: string }) => {
     }
   };
 
-  // What vests at creation is said as of the second a card was worked out.
-  // When a date on one of its vestings passes, the card is worked out again
-  // from the batch it already holds, with no read: only the clock has changed
-  // (PTD-03, review of PR #47). Reading it again cost five queries of mvxvest a
+  // What vests at creation (or what a cancel pays back) is said as of the
+  // second a card was worked out. When a date on one of its vestings passes,
+  // the card is worked out again from what it already read, with no read: only
+  // the clock has changed (PTD-03, review of PR #47; cancel cards since the
+  // audit of 8 Dec 2026). Reading it again cost five queries of mvxvest a
   // card and a date: twenty cards made a hundred a minute (VEST-03, audit
   // of 8 Dec 2026). By itself at most every ten seconds a card; a press is held
   // whenever the card no longer says what would vest (VEST-02).
@@ -506,7 +508,7 @@ const SafeView = ({ address }: { address: string }) => {
   // page blank (review of PR #48).
   const workedOut = (answer: Inspection) => {
     try {
-      return answer.at!(nowSeconds());
+      return answer.at!(secondOf(answer.vesting));
     } catch {
       return uncheckedAction();
     }
@@ -556,10 +558,11 @@ const SafeView = ({ address }: { address: string }) => {
       if (!shownIds.has(Number(id)) || !answer.at) return [];
       const at = nextChangeOf(answer.vesting);
       if (at === null) return [];
-      // A second late, on the network's clock when this computer's is behind
-      // (VEST-04); and not within ten seconds of this card's last working-out.
+      // A second late, on the second the card is judged on: the network's
+      // when this computer's is behind (VEST-04) and for a cancel always
+      // (review of PR #50). Not within ten seconds of its last working-out.
       const from = Math.max(
-        Date.now() + (at + 1 - nowSeconds()) * 1000,
+        Date.now() + (at + 1 - secondOf(answer.vesting)) * 1000,
         (last.get(Number(id)) ?? -Infinity) + DATE_REDRAW_GAP_MS
       );
       return [{ id: Number(id), from }];
@@ -583,19 +586,28 @@ const SafeView = ({ address }: { address: string }) => {
     id in broken && broken[id] === (cardChecks[id] ?? null);
 
   // Sign and Carry it out: the wallet is asked only on a card that says what
-  // vests at creation now, whatever its curve (VEST-02).
+  // has vested now, whatever its curve (VEST-02): what vests at creation for a
+  // batch, what stays and what comes back for a cancel.
   const press = (listed: PendingAction, work: () => Promise<unknown>) => {
     const id = listed.actionId;
     if (brokenCard(id)) return;
     const answer = cardChecks[id];
     // The second the card is judged on cannot be trusted until the network's
     // clock has been read again (review of PR #48).
+    // Nor when the card, worked out now, would be held: the network's clock
+    // was lost by another read (a form's, after a sleep) and this card was
+    // not worked out since (review of PR #50).
     if (answer?.at && clockJumped()) {
       setDatePassed((known) => ({ ...known, [id]: 'clock' }));
       clockAgain();
       return;
     }
-    if (outOfDate(answer?.vesting, nowSeconds())) {
+    if (answer?.at && !answer.hold && workedOut(answer).hold) {
+      setDatePassed((known) => ({ ...known, [id]: 'held' }));
+      clockAgain();
+      return;
+    }
+    if (outOfDate(answer?.vesting, secondOf(answer?.vesting))) {
       setDatePassed((known) => ({ ...known, [id]: 'date' }));
       if (answer?.at) redraw(id);
       else checkCardAgain(listed);
@@ -926,11 +938,21 @@ const SafeView = ({ address }: { address: string }) => {
             again and the card worked out on it: check it, then press again.
           </p>
         )}
+        {datePassed[action.actionId] === 'held' && (
+          <p className='mt-2 text-xs text-[#FBBF24]'>
+            Nothing was sent: worked out at that moment, this card could not be
+            signed. The network's clock was read again and the card worked out
+            on it. If a red line on it says what is wrong, it stays held; if
+            not, check it, then press again.
+          </p>
+        )}
         {datePassed[action.actionId] === 'date' && (
           <p className='mt-2 text-xs text-[#FBBF24]'>
-            What vests at creation has changed since this card was worked out,
-            so nothing was sent and it has been worked out again. Check it, then
-            press again.
+            {answer?.vesting?.kind === 'cancel'
+              ? 'What this cancel pays back'
+              : 'What vests at creation'}{' '}
+            has changed since this card was worked out, so nothing was sent and
+            it has been worked out again. Check it, then press again.
           </p>
         )}
 
