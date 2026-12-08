@@ -28,8 +28,9 @@ jest.mock('multisig/vestingReads', () => ({
 import '../../__audit__/display/restoreSetImmediate';
 import '@testing-library/jest-dom';
 import { Address } from '@multiversx/sdk-core';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { ActionChecks } from 'components/Pending/ActionChecks';
+import { VestingDetails } from 'components/Pending/VestingDetails';
 import { describeAction } from 'multisig/describe';
 import { inspectAction } from 'multisig/inspect';
 import { predictSafeAddress } from 'multisig/legacyCalls';
@@ -847,6 +848,137 @@ describe('a batch with tranches in the past', () => {
         'Claimable as soon as it is created: 999,990 FOXSY-5d5f3e (its cliff release)'
       )
     ).toBeInTheDocument();
+  });
+
+  /** A hand-built batch as the safe stores it, for the card to read back. */
+  const handBuilt = (hand: NewVesting[], total: bigint) => ({
+    name: 'SendAsyncCall',
+    fields: [
+      {
+        to: pin.address,
+        egld_amount: 0n,
+        endpoint_name: Buffer.from('ESDTTransfer'),
+        arguments: [
+          Buffer.from(TOKEN),
+          Buffer.from(topEncode(total)),
+          Buffer.from('createBatch'),
+          ...encodeCreateBatchArgs({
+            cancelable: true,
+            label: 'by hand',
+            entries: hand
+          }).map((arg) => Buffer.from(arg))
+        ]
+      }
+    ]
+  });
+
+  // Re-review of PR #47 (low): a linear schedule with its start at its end
+  // and its cliff before it divided by zero once the cliff had passed, so the
+  // card could not run its checks at all. mvxvest refuses the schedule; the
+  // card says so in red, as before this change.
+  it('a schedule with its start at its end is red for its order, not left unchecked', async () => {
+    const flat: NewVesting = {
+      beneficiary: BOB,
+      total: UNIT,
+      schedule: {
+        start: NOW - DAY,
+        cliff: NOW - 2 * DAY,
+        cliffAmount: 0n,
+        end: NOW - DAY,
+        curve: { kind: 'linear' }
+      }
+    };
+    const viewed = viewedAt(NOW);
+    try {
+      const inspection = await inspectAction(handBuilt([flat], UNIT), SAFE);
+      expect(texts(red(inspection.checks))).toMatch(
+        /its start, cliff and end are out of order\. Carried out, the batch fails/
+      );
+      expect(texts(inspection.checks)).not.toMatch(/could not be run/);
+      expect(texts(inspection.checks)).not.toMatch(/Vests at creation/);
+    } finally {
+      viewed.mockRestore();
+    }
+  });
+
+  // PTD-02 and the re-review of PR #47: a cliff after the first tranche is
+  // listed at its date. A creation card read before it marks the tranches it
+  // holds; a cancel card, which has no time of its own, does not, since the
+  // cliff may have passed long ago.
+  it('a cliff after the first tranche: listed at its date, the tranches it holds marked only while it is to come', async () => {
+    const CLIFF = NOW + 3600;
+    const behind: NewVesting = {
+      beneficiary: BOB,
+      schedule: {
+        ...trancheSchedule([
+          { time: NOW - 30 * DAY, amount: 4n * UNIT },
+          { time: NOW + 100 * DAY, amount: 6n * UNIT }
+        ]),
+        cliff: CLIFF
+      }
+    };
+    const viewed = viewedAt(NOW);
+    try {
+      const inspection = await inspectAction(
+        handBuilt([behind], 10n * UNIT),
+        SAFE
+      );
+      expect(texts(red(inspection.checks))).toMatch(
+        /Nothing vests before its cliff, .* UTC: then 4 FOXSY-5d5f3e of 1 tranche dated before it vests at once \(1 dated in the past\)/
+      );
+      renderCard(inspection);
+    } finally {
+      viewed.mockRestore();
+    }
+    // The schedule's own lines, not the vesting's item that holds them.
+    const items = [...document.querySelectorAll('ul > li')].map(
+      (item) => item.textContent ?? ''
+    );
+    const cliffAt = items.findIndex((item) =>
+      item.includes('the cliff. Nothing vests before it')
+    );
+    // In order of time: the held tranche, then the cliff, then the rest.
+    expect(items[cliffAt - 1]).toMatch(/4 \(waits for the cliff\)$/);
+    expect(items[cliffAt + 1]).toMatch(/6$/);
+    expect(screen.queryByText('(vests at creation)')).toBeNull();
+    cleanup();
+
+    // The same vesting on a cancel card, its cliff long past.
+    const state: VestingState = {
+      id: 9,
+      creator: SAFE,
+      beneficiary: BOB,
+      token: TOKEN,
+      total: 10n * UNIT,
+      schedule: { ...behind.schedule, cliff: NOW - DAY },
+      cancelable: true,
+      createdAt: NOW - 40 * DAY,
+      claimNonce: 9,
+      cancelNonce: 9,
+      label: '',
+      claimed: 0n,
+      cancelledAt: 0,
+      vested: 4n * UNIT,
+      claimable: 4n * UNIT,
+      finalAmount: 0n,
+      refunded: 0n,
+      timestamp: NOW
+    };
+    render(
+      <VestingDetails
+        details={{
+          kind: 'cancel',
+          contract: pin.address,
+          keys: [
+            { identifier: 'VESTCANCEL-2affd9-09', vesting: state, decimals: 18 }
+          ]
+        }}
+      />
+    );
+    expect(
+      screen.getByText(/the cliff\. Nothing vests before it/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/waits for the cliff/)).toBeNull();
   });
 
   it('red when a tranche is more than 400 days back: mvxsafe never proposes that', async () => {

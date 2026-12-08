@@ -161,6 +161,11 @@ export const vestedAtCreation = (entry, now) => {
   const end = Number(schedule.end);
   const kind = schedule.curve?.kind;
   if (!(now >= cliffAt)) return none;
+  // mvxvest refuses a schedule out of order (start <= cliff <= end): nothing
+  // is created, so nothing vests. Without this, a hand-built linear or
+  // stepped schedule with its start at its end divided by zero below and the
+  // card's checks could not be run (re-review of PR #47).
+  if (!(start <= cliffAt && cliffAt <= end)) return none;
   const total = entryTotal(entry);
   const cliff = BigInt(schedule.cliffAmount ?? 0n);
   if (kind === 'tranches') {
@@ -199,16 +204,16 @@ export const vestedAtCreation = (entry, now) => {
 /**
  * The first second after `after` at which what vests at creation changes for
  * any of these vestings, or null when it no longer does: the cliff, each
- * tranche date, each step and the end. A linear curve releases a little every
- * second; only its cliff and end count here, and its share is said as of the
- * second it was read. What the page uses to read a card again when a date on
- * it passes (PTD-03, review of PR #47).
+ * tranche date and the end. A linear or stepped curve (built by hand only) can
+ * release every second; only its cliff and end count here, and its share is
+ * said as of the second it was read, so a step of one second cannot make the
+ * page read the card again and again (re-review of PR #47). What the page uses
+ * to read a card again when a date on it passes (PTD-03, review of PR #47).
  */
 export const nextVestingChange = (entries, after) => {
   const later = [];
   for (const entry of entries) {
     const schedule = entry.schedule ?? {};
-    const start = Number(schedule.start);
     const cliff = Number(schedule.cliff);
     const end = Number(schedule.end);
     if (cliff > after) {
@@ -223,11 +228,6 @@ export const nextVestingChange = (entries, after) => {
         (tranche) => Number(tranche.time) > after
       );
       if (next) later.push(Number(next.time));
-    } else if (curve?.kind === 'stepped' && Number(curve.interval) > 0) {
-      const interval = Number(curve.interval);
-      later.push(
-        start + (Math.floor((after - start) / interval) + 1) * interval
-      );
     }
   }
   const next = later.filter(

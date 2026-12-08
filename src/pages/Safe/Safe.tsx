@@ -69,6 +69,9 @@ const HOLDINGS_ROWS = 20;
 // How long the cards' buttons wait after the cards changed places, so that a
 // press aimed at one card cannot land on the one that just took its place.
 const SETTLE_MS = 1500;
+// The least time between two reads of one card that a passing date starts by
+// itself: a hand-built batch can date its tranches a second apart.
+const DATE_READ_GAP_MS = 60000;
 
 /**
  * The route. It refuses anything that is not an address before touching the
@@ -483,7 +486,27 @@ const SafeView = ({ address }: { address: string }) => {
   // What vests at creation is said as of the second a card was read. When a
   // date on one of its vestings passes, the card is read again by itself; a
   // press that comes first is held until it has been (PTD-03, review of PR
-  // #47). The latest lists, for the timer.
+  // #47). One read of a card at a time, and by itself at most once a minute,
+  // whatever dates a hand-built batch carries; nothing is forgotten from the
+  // cache, since only the clock has changed (re-review of PR #47).
+  const dateReads = useRef({
+    inflight: new Set<number>(),
+    last: new Map<number, number>()
+  });
+  const readForDate = async (listed: PendingAction) => {
+    const { inflight, last } = dateReads.current;
+    if (inflight.has(listed.actionId)) return;
+    inflight.add(listed.actionId);
+    last.set(listed.actionId, Date.now());
+    try {
+      const found = await readCardChecks(address, listed);
+      if (alive.current)
+        setCardChecks((known) => ({ ...known, [listed.actionId]: found }));
+    } finally {
+      inflight.delete(listed.actionId);
+    }
+  };
+  // The latest lists, for the timer.
   const listedRef = useRef<{
     list: PendingAction[];
     wanted: PendingAction | null;
@@ -495,26 +518,33 @@ const SafeView = ({ address }: { address: string }) => {
     const listed =
       list.find((action) => action.actionId === id) ??
       (one?.actionId === id ? one : undefined);
-    if (listed) checkCardAgain(listed);
+    if (listed) readForDate(listed);
   };
   useEffect(() => {
+    const { last } = dateReads.current;
     const due = Object.entries(cardChecks).flatMap(([id, answer]) => {
       const at = nextChangeOf(answer.vesting);
-      return at === null ? [] : [{ id: Number(id), at }];
+      if (at === null) return [];
+      // A second late, so the read sees the date as passed; and not within a
+      // minute of this card's last read for a date.
+      const from = Math.max(
+        (at + 1) * 1000,
+        (last.get(Number(id)) ?? -Infinity) + DATE_READ_GAP_MS
+      );
+      return [{ id: Number(id), from }];
     });
     if (due.length === 0) return;
-    const at = Math.min(...due.map((card) => card.at));
-    // A second late, so the read sees the date as passed. A timer waits about
-    // 24 days at most: a later date sets it again then.
-    const wait = (at + 1) * 1000 - Date.now();
+    const from = Math.min(...due.map((card) => card.from));
+    // A timer waits about 24 days at most: a later date sets it again then.
     const timer = setTimeout(
       () => {
-        const now = Math.floor(Date.now() / 1000);
-        const passed = due.filter((card) => card.at <= now);
-        if (passed.length === 0) setRearm((count) => count + 1);
-        for (const card of passed) readAgainAt.current(card.id);
+        const now = Date.now();
+        for (const card of due)
+          if (card.from <= now) readAgainAt.current(card.id);
+        // Set again: for a card still due, or a date further off.
+        setRearm((count) => count + 1);
       },
-      Math.min(2 ** 31 - 1, Math.max(0, wait))
+      Math.min(2 ** 31 - 1, Math.max(0, from - Date.now()))
     );
     return () => clearTimeout(timer);
   }, [cardChecks, rearm]);
@@ -531,7 +561,7 @@ const SafeView = ({ address }: { address: string }) => {
   const press = (listed: PendingAction, work: () => Promise<unknown>) => {
     if (passedSinceRead(cardChecks[listed.actionId])) {
       setDatePassed((known) => ({ ...known, [listed.actionId]: true }));
-      checkCardAgain(listed);
+      readForDate(listed);
       return;
     }
     setDatePassed((known) => ({ ...known, [listed.actionId]: false }));

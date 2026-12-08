@@ -86,6 +86,10 @@ const ScheduleLines = ({
         {vests && tranche.time <= readAt ? (
           <span className={amber}> (vests at creation)</span>
         ) : (
+          // Only on a card that knows the time and the cliff is still to come:
+          // a cancel card has no `now` (re-review of PR #47).
+          now !== undefined &&
+          now < schedule.cliff &&
           tranche.time < schedule.cliff && (
             <span className='text-[#F87171]'> (waits for the cliff)</span>
           )

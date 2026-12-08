@@ -711,12 +711,51 @@ describe('tranche dates in the past', () => {
         curve: kind === 'linear' ? { kind } : { kind, interval: 7 * DAY }
       }
     });
-    // A stepped curve at its next step; a linear one, said as read, at its end.
-    expect(nextVestingChange([curve('stepped')], NOW)).toBe(FIRST + 35 * DAY);
-    expect(nextVestingChange([curve('stepped')], FIRST + 35 * DAY)).toBe(
-      FIRST + 40 * DAY
-    );
+    // A linear or stepped curve, said as read, at its end only: a stepped
+    // curve's steps no longer count, so a step of one second cannot make the
+    // page read the card again and again (re-review of PR #47).
     expect(nextVestingChange([curve('linear')], NOW)).toBe(FIRST + 40 * DAY);
+    expect(nextVestingChange([curve('stepped')], NOW)).toBe(FIRST + 40 * DAY);
+    const everySecond = {
+      ...curve('stepped'),
+      schedule: {
+        ...curve('stepped').schedule,
+        curve: { kind: 'stepped' as const, interval: 1 }
+      }
+    };
+    expect(nextVestingChange([everySecond], NOW)).toBe(FIRST + 40 * DAY);
+  });
+
+  // Re-review of PR #47 (low): a hand-built linear or stepped schedule with
+  // its start at its end, its cliff before it, divided by zero once the cliff
+  // had passed, and the card's checks could not be run. mvxvest refuses a
+  // schedule out of order: nothing is created and nothing vests.
+  it('a schedule out of order vests nothing, and is said for what it is', () => {
+    for (const curve of [
+      { kind: 'linear' as const },
+      { kind: 'stepped' as const, interval: DAY }
+    ]) {
+      const flat = {
+        beneficiary: ERIN,
+        total: UNIT,
+        schedule: {
+          start: NOW - DAY,
+          cliff: NOW - 2 * DAY,
+          cliffAmount: 0n,
+          end: NOW - DAY,
+          curve
+        }
+      };
+      expect(vestedAtCreation(flat, NOW)).toEqual({
+        tranches: 0,
+        cliff: 0n,
+        curve: 0n,
+        amount: 0n
+      });
+      const issues = entryIssues(flat, 0, { safe: SAFE, pin, now: NOW });
+      expect(issues.map((issue) => issue.kind)).toEqual(['refused', 'shape']);
+      expect(issues[0].text).toMatch(/out of order/);
+    }
   });
 
   it('each vesting says its tranches in the past and the amount, after everything else', () => {

@@ -3,7 +3,8 @@
 // reads it again by itself, at that second; and should that not have happened
 // yet (a laptop asleep, a tab the browser slowed down), a press on Sign or
 // Carry it out sends nothing and reads the card again first (PTD-03 of the
-// review of PR #47, past tranche dates, 8 Dec 2026).
+// review of PR #47, past tranche dates, 8 Dec 2026). One read of a card at a
+// time, and by itself at most once a minute (re-review of PR #47).
 jest.mock(
   'multisig/network',
   () => require('../../../multisig/tests/contractsMock').contractsNetworkMock
@@ -32,12 +33,22 @@ jest.mock('multisig/actions', () => ({
   proposeCancelVesting: jest.fn(),
   handOverSafe: jest.fn()
 }));
+// Counted: every time a card's checks are run.
+jest.mock('multisig/inspect', () => {
+  const actual = jest.requireActual('multisig/inspect');
+  return {
+    ...actual,
+    inspectAction: jest.fn((...args: unknown[]) =>
+      actual.inspectAction(...args)
+    )
+  };
+});
 jest.mock('components/Address', () => ({
   AddressLine: ({ address }: { address: string }) => <span>{address}</span>
 }));
 jest.mock('multisig/vestingReads', () => ({
   ...jest.requireActual('multisig/vestingReads'),
-  readVestingFacts: jest.fn(async () => mockFacts),
+  readVestingFacts: jest.fn(() => mockFactsRead.next()),
   readVestingOfCancelKey: jest.fn(async () => null),
   readHeldCancelKeys: jest.fn(async () => [])
 }));
@@ -56,6 +67,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { performAction, signAction } from 'multisig/actions';
+import { inspectAction } from 'multisig/inspect';
 import { topEncode } from 'multisig/legacyCalls';
 import {
   readContractInfo,
@@ -82,6 +94,10 @@ const TOKEN = 'WEGLD-a28c59';
 const pin = mvxvestFor('devnet')!;
 const mockMark = '(vests at creation)';
 const mockAsked: boolean[] = [];
+// How mvxvest answers: at once, unless a test makes it take its time.
+const mockFactsRead: { next: () => Promise<VestingFacts> } = {
+  next: async () => mockFacts
+};
 const mockFacts: VestingFacts = {
   codeHash: V4,
   creationPaused: false,
@@ -110,8 +126,8 @@ const entries: NewVesting[] = [
   }
 ];
 const SENTENCE = 'Create 1 cancelable vesting on mvxvest';
-const cardOf = (signers: string[]) => ({
-  actionId: 7,
+const cardOf = (signers: string[], actionId = 7, batch = entries) => ({
+  actionId,
   name: 'SendAsyncCall',
   description: SENTENCE,
   checksDue: true,
@@ -129,7 +145,7 @@ const cardOf = (signers: string[]) => ({
           ...encodeCreateBatchArgs({
             cancelable: true,
             label: 'Grants',
-            entries
+            entries: batch
           }).map((arg) => Buffer.from(arg))
         ]
       }
@@ -177,9 +193,9 @@ const openAt = async (seconds: number) => {
       </Routes>
     </MemoryRouter>
   );
-  await screen.findByText(SENTENCE);
+  await screen.findAllByText(SENTENCE);
   await settle(2000);
-  await screen.findByText(/runs a release mvxsafe accepts/);
+  await screen.findAllByText(/runs a release mvxsafe accepts/);
 };
 const marks = () => screen.queryAllByText(mockMark).length;
 const HELD =
@@ -194,6 +210,8 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   (signAction as jest.Mock).mockClear();
+  (inspectAction as jest.Mock).mockClear();
+  mockFactsRead.next = async () => mockFacts;
   (performAction as jest.Mock).mockClear();
   (readOverview as jest.Mock).mockReset().mockResolvedValue(overview);
   (readPendingActions as jest.Mock)
@@ -275,5 +293,66 @@ describe('a card on the screen while a tranche date passes', () => {
     await settle(0);
     expect(signAction).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(HELD)).not.toBeInTheDocument();
+  });
+});
+
+describe('the reads a passing date starts', () => {
+  /**
+   * Time going by a second at a time, React rendering in between as in a
+   * browser: one long act() would hold every render, and with them the
+   * timers the page sets again after each read, until it ends.
+   */
+  const live = async (ms: number) => {
+    for (let gone = 0; gone < ms; gone += 1000)
+      await settle(Math.min(1000, ms - gone));
+  };
+  /** How many times the checks of this card have been run. */
+  const readsOf = (card: { data: unknown }) =>
+    (inspectAction as jest.Mock).mock.calls.filter(
+      ([data]) => data === card.data
+    ).length;
+
+  it('three cards that share a date are each read once at it', async () => {
+    const cards = [7, 8, 9].map((id) => cardOf([ALICE], id));
+    (readPendingActions as jest.Mock).mockReset().mockResolvedValue(cards);
+    // Reads take their time, each its own, as on the network: one card's
+    // answer comes while the others are still being read.
+    let asked = 0;
+    mockFactsRead.next = () =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(mockFacts), 1500 * ((asked++ % 3) + 1))
+      );
+    await openAt(BEFORE);
+    await live(5000);
+    expect(cards.map(readsOf)).toEqual([1, 1, 1]);
+    await live((MIDNIGHT + 10 - BEFORE) * 1000);
+    expect(cards.map(readsOf)).toEqual([2, 2, 2]);
+    expect(screen.getAllByText(mockMark)).toHaveLength(3);
+    // Nothing more until the next date, half a year off.
+    await live(10 * 60 * 1000);
+    expect(cards.map(readsOf)).toEqual([2, 2, 2]);
+  });
+
+  it('a stepped curve of one second, built by hand, is not read again and again', async () => {
+    const card = cardOf([ALICE], 7, [
+      {
+        beneficiary: CAROL,
+        total: 10n * UNIT,
+        schedule: {
+          start: BEFORE - 100,
+          cliff: BEFORE - 100,
+          cliffAmount: 0n,
+          end: MIDNIGHT + 10 * DAY,
+          curve: { kind: 'stepped', interval: 1 }
+        }
+      }
+    ]);
+    (readPendingActions as jest.Mock).mockReset().mockResolvedValue([card]);
+    await openAt(BEFORE);
+    expect(readsOf(card)).toBe(1);
+    // Every second a step: the card says its share as of its read instead.
+    await live(10 * 60 * 1000);
+    expect(readsOf(card)).toBe(1);
+    expect(document.body.textContent).toContain('Vests at creation, as of');
   });
 });

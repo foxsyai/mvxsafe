@@ -116,9 +116,10 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     when the card is read, the list marks each one "vests at creation" and says what each vesting
     can claim as soon as it is created. One line says it for the whole batch. A tranche whose
     date passes before the action is carried out vests at creation too. When a date on the card
-    passes while it is open, the card is read again. A press on Sign or Carry it out that comes
+    passes while it is open, the card is read again, by itself at most once a minute. A press on Sign or Carry it out that comes
     first sends nothing and reads it again too. On a batch built by hand, what a cliff release or
-    a linear or stepped schedule releases at once counts as well. A cliff after the first tranche
+    a linear or stepped schedule releases at once counts as well; a linear or stepped share is said
+    as of the time the card was read. A cliff after the first tranche
     is named with its date and what it holds back. A tranche more than 400 days back is **red**:
     mvxsafe never proposes it;
   - a batch that cannot be cancelled, in **amber**;
