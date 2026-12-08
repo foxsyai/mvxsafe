@@ -204,11 +204,12 @@ export const vestedAtCreation = (entry, now) => {
 /**
  * The first second after `after` at which what vests at creation changes for
  * any of these vestings, or null when it no longer does: the cliff, each
- * tranche date and the end. A linear or stepped curve (built by hand only) can
- * release every second; only its cliff and end count here, and its share is
- * said as of the second it was read, so a step of one second cannot make the
- * page read the card again and again (re-review of PR #47). What the page uses
- * to read a card again when a date on it passes (PTD-03, review of PR #47).
+ * tranche date, each step and the end. A linear curve (built by hand only)
+ * releases every second; only its cliff and end count here, and its share is
+ * said as of the second the card was worked out. What the page uses to work a
+ * card out again when a date on it passes (PTD-03, review of PR #47), from
+ * the batch it holds and with no read, so a step of one second costs the
+ * network nothing (VEST-02, VEST-03, audit of 8 Dec 2026).
  */
 export const nextVestingChange = (entries, after) => {
   const later = [];
@@ -229,6 +230,12 @@ export const nextVestingChange = (entries, after) => {
       );
       if (next) later.push(Number(next.time));
     }
+    const interval = Number(curve?.interval);
+    const start = Number(schedule.start);
+    if (curve?.kind === 'stepped' && interval > 0 && after >= start)
+      later.push(
+        start + (Math.floor((after - start) / interval) + 1) * interval
+      );
   }
   const next = later.filter(
     (second) => Number.isSafeInteger(second) && second > after
@@ -549,8 +556,23 @@ export const formatRawAmount = (raw, decimals) => {
   return fraction ? `${whole}.${fraction}` : whole;
 };
 
-const when = (seconds) =>
-  `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+// The last second a Date can hold (8.64e15 ms). A batch built by hand can
+// carry any u64 as a date: past this one toISOString throws, and a card that
+// threw while it was drawn blanked the whole page of its safe (VEST-01, audit
+// of 8 Dec 2026).
+const LAST_DATE_SECOND = 8640000000000;
+
+/** A second as a minute in UTC, "2027-05-01 12:30 UTC", whatever it is. */
+export const utcMinute = (seconds) => {
+  const at = Number(seconds);
+  if (!(Number.isFinite(at) && Math.abs(at) <= LAST_DATE_SECOND))
+    return `second ${String(seconds)}, past any calendar date`;
+  // Split at the T: a year past 9999 is written with more digits.
+  const [day, time] = new Date(at * 1000).toISOString().split('T');
+  return `${day} ${time.slice(0, 5)} UTC`;
+};
+
+const when = utcMinute;
 
 /** The parts after the token transfer: createBatch and its arguments. */
 const createCall = (pin, safe, token, payment, args) => {

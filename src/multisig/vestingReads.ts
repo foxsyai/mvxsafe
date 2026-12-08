@@ -4,6 +4,7 @@
 
 import { Address, SmartContractController } from '@multiversx/sdk-core';
 import { readAccountFacts } from './accountFacts';
+import { readNetworkClock } from './clock';
 import { api, cached, chainId, networkName, networkProvider } from './network';
 import { textOf } from './text';
 import {
@@ -121,7 +122,9 @@ export const readVestingFacts = async (
           () => ({ balance: '0' })
         )
       : Promise.resolve(token ? { balance: '0' } : null),
-    readPayableContracts(pin, safe, beneficiaries)
+    readPayableContracts(pin, safe, beneficiaries),
+    // The network's clock, which decides what vests at creation (VEST-04).
+    readNetworkClock()
   ]);
   const claimCollection = text(claimKey[0]);
   const cancelCollection = text(cancelKey[0]);

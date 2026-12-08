@@ -295,7 +295,7 @@ describe('a batch to the pinned mvxvest', () => {
       expect(line).toHaveLength(1);
       expect(line[0].tone).toBe('warn');
       expect(line[0].text).toMatch(
-        /^Vests at creation, as of .* UTC when this card was read: 1 tranche of 1 vesting\. 1 FOXSY-5d5f3e in all can be claimed by its beneficiary as soon as this is carried out/
+        /^Vests at creation, as of .* UTC when this card was worked out: 1 tranche of 1 vesting\. 1 FOXSY-5d5f3e in all can be claimed by its beneficiary as soon as this is carried out/
       );
     } finally {
       later.mockRestore();
@@ -731,7 +731,7 @@ describe('a batch with tranches in the past', () => {
       // 4 for the first vesting, 1 + 2 + 3 for the second (its tranches of
       // -60, -30 and 0 days: the one dated this very second vests too).
       expect(lines[0].text).toMatch(
-        /^Vests at creation, as of .* UTC when this card was read: 4 tranches of 2 vestings\. 10 FOXSY-5d5f3e in all can be claimed by their beneficiaries as soon as this is carried out; each vesting's share is listed above\. A tranche whose date passes before it is carried out vests at creation too\./
+        /^Vests at creation, as of .* UTC when this card was worked out: 4 tranches of 2 vestings\. 10 FOXSY-5d5f3e in all can be claimed by their beneficiaries as soon as this is carried out; each vesting's share is listed above\. A tranche whose date passes before it is carried out vests at creation too\./
       );
     } finally {
       viewed.mockRestore();

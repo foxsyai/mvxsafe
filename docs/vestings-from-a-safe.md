@@ -112,16 +112,22 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
     failed carry-out is a refusal: when the safe's call goes through and a later step fails, what
     it sent is gone. The notice and the history say which it was;
   - the safe's balances and whether it can receive the keys;
-  - tranches dated in the past, in **amber**, as information: they vest at creation. Worked out
-    when the card is read, the list marks each one "vests at creation" and says what each vesting
-    can claim as soon as it is created. One line says it for the whole batch. A tranche whose
-    date passes before the action is carried out vests at creation too. When a date on the card
-    passes while it is open, the card is read again, by itself at most once a minute. A press on Sign or Carry it out that comes
-    first sends nothing and reads it again too. On a batch built by hand, what a cliff release or
-    a linear or stepped schedule releases at once counts as well; a linear or stepped share is said
-    as of the time the card was read. A cliff after the first tranche
-    is named with its date and what it holds back. A tranche more than 400 days back is **red**:
-    mvxsafe never proposes it;
+  - tranches dated in the past, in **amber**, as information: they vest at creation. The list
+    marks each one "vests at creation" and says what each vesting can claim as soon as it is
+    created. One line says it for the whole batch, and every batch says the minute it was worked
+    out as of. A tranche whose date passes before the action is carried out vests at creation too.
+    When a date on the card passes while it is open, the card is worked out again from the batch
+    it already holds, with no new read, by itself at most every ten seconds. A press on Sign or
+    Carry it out on a card that no longer says what would vest sends nothing and works it out
+    again too, whatever the curve. On a batch built by hand, what a cliff release or a linear or
+    stepped schedule releases at once counts as well: a stepped share at each step, a linear share
+    as of the second the card was worked out, taken as it stands for a minute. A cliff after the
+    first tranche is named with its date and what it holds back. A tranche more than 400 days back
+    is **red**: mvxsafe never proposes it;
+  - the clock: mvxvest goes by the time of the block that creates the vesting. The form and the
+    card judge the dates on the later of this computer's clock and the network's, read from its
+    latest block (believed up to a day ahead). A computer more than a minute behind is told so on
+    the card, in **amber**;
   - a batch that cannot be cancelled, in **amber**;
   - in **red**, every rule of the form a batch built by hand breaks: a release at a cliff on top of
     the tranches (also listed as a line of its own), another curve, a label, limit, date or total
