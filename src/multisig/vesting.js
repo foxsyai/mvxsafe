@@ -151,16 +151,17 @@ export const vestedAtCreation = (entry, now) => {
   const schedule = entry.schedule ?? {};
   // Nothing vests before the cliff, a tranche dated earlier included.
   if (schedule.curve?.kind !== 'tranches' || now < Number(schedule.cliff))
-    return { tranches: 0, amount: 0n };
+    return { tranches: 0, cliff: 0n, amount: 0n };
   const passed = schedule.curve.tranches.filter(
     (tranche) => Number(tranche.time) <= now
   );
+  const cliff = BigInt(schedule.cliffAmount ?? 0n);
   return {
     tranches: passed.length,
-    amount: passed.reduce(
-      (sum, tranche) => sum + BigInt(tranche.amount),
-      BigInt(schedule.cliffAmount ?? 0n)
-    )
+    // What vests at the cliff on top of the tranches: counted by its amount,
+    // never by the tranches (review of PR #47).
+    cliff,
+    amount: passed.reduce((sum, tranche) => sum + BigInt(tranche.amount), cliff)
   };
 };
 
@@ -536,7 +537,8 @@ export const PAST_UNCONFIRMED =
  *               The form and the builder take them only once the proposer has
  *               ticked that choice; a card says it in amber, with the amount
  *               (past tranche dates, 8 Dec 2026). It comes last, with
- *               `amount` and `tranches`.
+ *               `amount`, `tranches` and `cliff`, and it counts a cliff release
+ *               that has passed too (on a hand-built batch only).
  *
  * Shared by the form, the builder and the card, so a batch built by hand is
  * held to the rules the form keeps.
@@ -708,13 +710,26 @@ export const entryIssues = (
       text: `${row}: its tranche of ${when(oldest.time)} is more than 400 days in the past, which looks like a typing mistake. mvxsafe never proposes this.`
     });
   const atCreation = vestedAtCreation(entry, now);
-  if (atCreation.tranches > 0) {
+  if (atCreation.amount > 0n) {
     const passed = tranches.slice(0, atCreation.tranches);
+    const which =
+      passed.length === 0
+        ? ''
+        : passed.length === 1
+          ? `its tranche of ${when(passed[0].time)}`
+          : `${passed.length} of its tranches, ${when(passed[0].time)} to ${when(passed[passed.length - 1].time)},`;
+    const what =
+      atCreation.cliff > 0n
+        ? which
+          ? `its cliff release of ${when(schedule.cliff)} and ${which} are`
+          : `its cliff release of ${when(schedule.cliff)} is`
+        : `${which} ${passed.length === 1 ? 'is' : 'are'}`;
     issues.push({
       kind: 'past',
-      text: `${row}: ${passed.length === 1 ? `its tranche of ${when(passed[0].time)} is` : `${passed.length} of its tranches, ${when(passed[0].time)} to ${when(passed[passed.length - 1].time)}, are`} in the past. ${format(atCreation.amount)} vests at creation: its beneficiary can claim it as soon as the vesting is created.`,
+      text: `${row}: ${what} in the past. ${format(atCreation.amount)} vests at creation: its beneficiary can claim it as soon as the vesting is created.`,
       amount: atCreation.amount,
-      tranches: atCreation.tranches
+      tranches: atCreation.tranches,
+      cliff: atCreation.cliff
     });
   }
   return issues;

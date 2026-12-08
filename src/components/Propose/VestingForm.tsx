@@ -49,13 +49,16 @@ import {
 // claim at once, and Propose waits for a tick tied to exactly those tranches
 // (past tranche dates, 8 Dec 2026).
 
-/** The tranches that vest at creation, as a key: a tick stands only for these. */
-const pastKeyOf = (entries: NewVesting[], now: number) =>
+/**
+ * The tranches that vest at creation, and in which token, as a key: a tick
+ * stands only for these (the token since the review of PR #47).
+ */
+const pastKeyOf = (entries: NewVesting[], now: number, token: string) =>
   entries
     .map((entry) => {
       const share = vestedAtCreation(entry, now);
-      return share.tranches > 0
-        ? `${entry.beneficiary}:${share.tranches}:${share.amount}`
+      return share.amount > 0n
+        ? `${token}:${entry.beneficiary}:${share.tranches}:${share.amount}`
         : '';
     })
     .filter(Boolean)
@@ -164,7 +167,7 @@ export const VestingForm = ({
   if (!pin) return null;
 
   const now = Math.floor(Date.now() / 1000);
-  const pastKey = pastKeyOf(entries, now);
+  const pastKey = pastKeyOf(entries, now, tokenId);
   const pastConfirmed = pastKey !== '' && pastTicked === pastKey;
   const factsNow = facts ? { ...facts, payableContracts } : null;
   const problem =
@@ -237,7 +240,9 @@ export const VestingForm = ({
     try {
       // A tranche date passed since the form showed what vests at creation:
       // the tick was for fewer tranches, so it is asked for again.
-      if (pastKeyOf(entries, Math.floor(Date.now() / 1000)) !== pastKey) {
+      if (
+        pastKeyOf(entries, Math.floor(Date.now() / 1000), tokenId) !== pastKey
+      ) {
         setPastTicked('');
         throw new Error(
           'A tranche date has passed since this was shown. Check what vests at creation, then propose again.'

@@ -569,6 +569,40 @@ describe('Create vestings with tranches in the past', () => {
     expect(propose()).toBeEnabled();
   });
 
+  // Review of PR #47 (low): the tick's key held raw amounts only, so moving
+  // the token select to another token with the same decimals kept the box
+  // ticked, on a confirmation given for the first token.
+  it('a tick stands for one token: picking another token unticks it', async () => {
+    const OTHER = 'OTHER-a1b2c3';
+    render(
+      <VestingForm
+        safe={SAFE}
+        signer={signer}
+        tokens={[
+          ...tokens,
+          { ...tokens[0], identifier: OTHER, ticker: 'OTHER', name: 'Other' }
+        ]}
+        onProposed={() => undefined}
+      />
+    );
+    await act(async () => undefined);
+    rows(pastRows);
+    fireEvent.click(tick());
+    expect(propose()).toBeEnabled();
+    await act(async () => {
+      fireEvent.change(screen.getByRole('combobox'), {
+        target: { value: OTHER }
+      });
+    });
+    expect(tick()).not.toBeChecked();
+    expect(propose()).toBeDisabled();
+    expect(
+      screen.getByText(
+        `Claimable as soon as it is created, in all: 7 ${OTHER} (3 tranches of 2 vestings)`
+      )
+    ).toBeInTheDocument();
+  });
+
   it('asks again when a tranche date passes between the form and Propose', async () => {
     const soon = Date.UTC(year, 4, 1) / 1000;
     const clock = jest.spyOn(Date, 'now').mockReturnValue((soon - 10) * 1000);

@@ -33,12 +33,15 @@ import { ActionChecks } from 'components/Pending/ActionChecks';
 import { describeAction } from 'multisig/describe';
 import { inspectAction } from 'multisig/inspect';
 import { predictSafeAddress } from 'multisig/legacyCalls';
+import { topEncode } from 'multisig/legacyCalls';
 import {
   batchActionBytes,
   batchBudget,
   buildProposeCancelVesting,
   buildProposeVestings,
+  encodeCreateBatchArgs,
   mvxvestFor,
+  NewVesting,
   trancheSchedule,
   VestingFacts,
   vestingGasNeed
@@ -772,6 +775,73 @@ describe('a batch with tranches in the past', () => {
     } finally {
       later.mockRestore();
     }
+  });
+
+  // Review of PR #47 (low): a cliff release already passed was left out of
+  // what the card says can be claimed at once. Built by hand only (the form
+  // never proposes a cliff release, and the card is red for it), but the
+  // amber line and the list must still count it.
+  it('counts a cliff release that has passed, on a batch built by hand', async () => {
+    const FAR = NOW + 9 * 365 * DAY;
+    const hand: NewVesting[] = [
+      pastEntries[0],
+      {
+        beneficiary: BOB,
+        total: 999_999n * UNIT,
+        schedule: {
+          start: NOW - DAY,
+          cliff: NOW - DAY,
+          cliffAmount: 999_990n * UNIT,
+          end: FAR,
+          curve: {
+            kind: 'tranches',
+            tranches: [{ time: FAR, amount: 9n * UNIT }]
+          }
+        }
+      }
+    ];
+    const action = {
+      name: 'SendAsyncCall',
+      fields: [
+        {
+          to: pin.address,
+          egld_amount: 0n,
+          endpoint_name: Buffer.from('ESDTTransfer'),
+          arguments: [
+            Buffer.from(TOKEN),
+            Buffer.from(topEncode(1_000_009n * UNIT)),
+            Buffer.from('createBatch'),
+            ...encodeCreateBatchArgs({
+              cancelable: true,
+              label: 'by hand',
+              entries: hand
+            }).map((arg) => Buffer.from(arg))
+          ]
+        }
+      ]
+    };
+    mockFacts.current = factsWith({ safeBalance: 2_000_000n * UNIT });
+    const viewed = viewedAt(NOW);
+    try {
+      const inspection = await inspectAction(action, SAFE);
+      expect(texts(red(inspection.checks))).toMatch(/at its cliff/);
+      expect(texts(inspection.checks)).toMatch(
+        /1 tranche and 1 cliff release of 2 vestings .* 999,994 FOXSY-5d5f3e in all can be claimed/
+      );
+      renderCard(inspection);
+    } finally {
+      viewed.mockRestore();
+    }
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created, in all: 999,994 FOXSY-5d5f3e (1 tranche and 1 cliff release of 2 vestings)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Claimable as soon as it is created: 999,990 FOXSY-5d5f3e (its cliff release)'
+      )
+    ).toBeInTheDocument();
   });
 
   it('red when a tranche is more than 400 days back: mvxsafe never proposes that', async () => {

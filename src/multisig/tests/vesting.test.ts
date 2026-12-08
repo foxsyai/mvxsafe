@@ -550,18 +550,22 @@ describe('tranche dates in the past', () => {
     const [erin, frank] = pastEntries;
     expect(vestedAtCreation(erin, NOW)).toEqual({
       tranches: 1,
+      cliff: 0n,
       amount: 4n * UNIT
     });
     expect(vestedAtCreation(frank, NOW)).toEqual({
       tranches: 2,
+      cliff: 0n,
       amount: 3n * UNIT
     });
     expect(vestedAtCreation(frank, NOW + 1)).toEqual({
       tranches: 3,
+      cliff: 0n,
       amount: 6n * UNIT
     });
     expect(vestedAtCreation(frank, FIRST - 30 * DAY - 1)).toEqual({
       tranches: 0,
+      cliff: 0n,
       amount: 0n
     });
     // Nothing before the cliff, and a cliff release once it has passed
@@ -573,7 +577,11 @@ describe('tranche dates in the past', () => {
         cliff: NOW + DAY
       }
     };
-    expect(vestedAtCreation(late, NOW)).toEqual({ tranches: 0, amount: 0n });
+    expect(vestedAtCreation(late, NOW)).toEqual({
+      tranches: 0,
+      cliff: 0n,
+      amount: 0n
+    });
     const cliff = {
       beneficiary: ERIN,
       schedule: {
@@ -583,6 +591,7 @@ describe('tranche dates in the past', () => {
     };
     expect(vestedAtCreation(cliff, NOW)).toEqual({
       tranches: 1,
+      cliff: 2n,
       amount: UNIT + 2n
     });
     const linear = {
@@ -596,7 +605,11 @@ describe('tranche dates in the past', () => {
         curve: { kind: 'linear' as const }
       }
     };
-    expect(vestedAtCreation(linear, NOW)).toEqual({ tranches: 0, amount: 0n });
+    expect(vestedAtCreation(linear, NOW)).toEqual({
+      tranches: 0,
+      cliff: 0n,
+      amount: 0n
+    });
   });
 
   it('each vesting says its tranches in the past and the amount, after everything else', () => {
@@ -613,7 +626,8 @@ describe('tranche dates in the past', () => {
           /^Vesting 2: 2 of its tranches, .* to .*, are in the past\. 3 TSAFED vests at creation: its beneficiary can claim it as soon as the vesting is created\.$/
         ),
         amount: 3n * UNIT,
-        tranches: 2
+        tranches: 2,
+        cliff: 0n
       }
     ]);
     const both = entryIssues(
@@ -625,6 +639,50 @@ describe('tranche dates in the past', () => {
       { safe: SAFE, pin, now: NOW }
     );
     expect(both.map((issue) => issue.kind)).toEqual(['shape', 'past']);
+  });
+
+  // Review of PR #47 (low): a cliff release already passed was computed and
+  // then dropped wherever the count of tranches gated it. It vests at
+  // creation like a tranche (vested_at adds cliff_amount once t >= cliff), so
+  // it counts by its amount. Only a hand-built batch has one: the form never
+  // proposes it, and the card is red for it.
+  it('a cliff release that has passed counts in what vests at creation, with or without a tranche', () => {
+    const cliffOnly = {
+      beneficiary: ERIN,
+      total: 1_000_000n * UNIT,
+      schedule: {
+        start: NOW - DAY,
+        cliff: NOW - DAY,
+        cliffAmount: 999_990n * UNIT,
+        end: NOW + 9 * 365 * DAY,
+        curve: {
+          kind: 'tranches' as const,
+          tranches: [{ time: NOW + 9 * 365 * DAY, amount: 10n * UNIT }]
+        }
+      }
+    };
+    expect(vestedAtCreation(cliffOnly, NOW)).toEqual({
+      tranches: 0,
+      cliff: 999_990n * UNIT,
+      amount: 999_990n * UNIT
+    });
+    const past = entryIssues(cliffOnly, 0, {
+      safe: SAFE,
+      pin,
+      now: NOW,
+      format: (raw) => `${raw / UNIT} TSAFED`
+    }).filter((issue) => issue.kind === 'past');
+    expect(past).toEqual([
+      {
+        kind: 'past',
+        text: expect.stringMatching(
+          /^Vesting 1: its cliff release of .* UTC is in the past\. 999990 TSAFED vests at creation/
+        ),
+        amount: 999_990n * UNIT,
+        tranches: 0,
+        cliff: 999_990n * UNIT
+      }
+    ]);
   });
 
   it('the builder takes the ticked batch, and its bytes do not depend on the time', async () => {

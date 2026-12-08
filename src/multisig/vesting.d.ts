@@ -133,7 +133,7 @@ export declare const entryTotal: (entry: NewVesting) => bigint;
 export declare const vestedAtCreation: (
   entry: NewVesting,
   now: number
-) => { tranches: number; amount: bigint };
+) => { tranches: number; cliff: bigint; amount: bigint };
 export declare const PAST_UNCONFIRMED: string;
 export declare const encodeCreateBatchArgs: (batch: {
   cancelable: boolean;
@@ -181,7 +181,13 @@ export declare const entryIssues: (
     payableContracts?: string[];
     format?: (raw: bigint) => string;
   }
-) => { kind: IssueKind; text: string; amount?: bigint; tranches?: number }[];
+) => {
+  kind: IssueKind;
+  text: string;
+  amount?: bigint;
+  tranches?: number;
+  cliff?: bigint;
+}[];
 export declare const batchActionBytes: (input: {
   pin: VestingPin;
   safe: string;

@@ -79,6 +79,17 @@ const amountIn = (raw: bigint, token: string, decimals: number | null) =>
 
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
 
+/** "3 tranches", "1 tranche and 1 cliff release", as they vest at creation. */
+export const releasesOf = (tranches: number, cliffs: number) =>
+  [
+    tranches > 0 || cliffs === 0
+      ? `${tranches} tranche${tranches === 1 ? '' : 's'}`
+      : '',
+    cliffs > 0 ? `${cliffs} cliff release${cliffs === 1 ? '' : 's'}` : ''
+  ]
+    .filter(Boolean)
+    .join(' and ');
+
 const bad = (text: string, advisory = false): Check => ({
   tone: 'bad',
   text,
@@ -289,7 +300,7 @@ export const inspectVesting = async (
   // Tranches dated in the past vest at creation: information for every
   // co-signer, not a mistake (past tranche dates, 8 Dec 2026). Each vesting's
   // share is in the list above; the batch's is said once here.
-  const past = { vestings: 0, tranches: 0, amount: 0n };
+  const past = { vestings: 0, tranches: 0, cliffs: 0, amount: 0n };
   for (const [at, entry] of batch.entries.entries()) {
     const issues = entryIssues(entry, at, {
       safe,
@@ -302,6 +313,7 @@ export const inspectVesting = async (
       if (issue.kind === 'past') {
         past.vestings += 1;
         past.tranches += issue.tranches ?? 0;
+        if ((issue.cliff ?? 0n) > 0n) past.cliffs += 1;
         past.amount += issue.amount ?? 0n;
       } else if (issue.kind === 'refused')
         checks.push(
@@ -330,7 +342,7 @@ export const inspectVesting = async (
   if (past.vestings > 0)
     checks.push(
       warn(
-        `Vests at creation: ${past.tranches} tranche${past.tranches === 1 ? '' : 's'} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'} ${past.tranches === 1 ? 'is' : 'are'} dated at or before ${when(now)}, when this card was read. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
+        `Vests at creation: ${releasesOf(past.tranches, past.cliffs)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'} ${past.tranches + past.cliffs === 1 ? 'is' : 'are'} dated at or before ${when(now)}, when this card was read. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
       )
     );
   checks.push(

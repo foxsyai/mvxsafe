@@ -1,6 +1,7 @@
 import { formatUnits, visible } from 'multisig/describe';
 import { vestedAtCreation } from 'multisig/vesting';
 import type { Schedule } from 'multisig/vesting';
+import { releasesOf } from 'multisig/vestingCard';
 import type { VestingDetails as Details } from 'multisig/vestingCard';
 
 // Under the sentence of a vesting action: every vesting it creates, with each
@@ -22,8 +23,11 @@ const box =
   'mt-3 rounded-lg border border-[#2A2A32] bg-[#0E0E12] p-3 text-xs text-[#9AA0A6]';
 const amber = 'text-[#FBBF24]';
 
-const tranchesOf = (count: number) =>
-  `${count} tranche${count === 1 ? '' : 's'}`;
+/** What of one vesting vests at creation: "2 tranches", "its cliff release". */
+const shareOf = (share: { tranches: number; cliff: bigint }) =>
+  share.cliff > 0n && share.tranches === 0
+    ? 'its cliff release'
+    : `${share.tranches} tranche${share.tranches === 1 ? '' : 's'}${share.cliff > 0n ? ' and its cliff release' : ''}`;
 const mono = 'font-mono text-white [overflow-wrap:anywhere]';
 
 const ScheduleLines = ({
@@ -44,6 +48,7 @@ const ScheduleLines = ({
       <li className='text-[#F87171]'>
         {when(schedule.cliff)}: {amount(schedule.cliffAmount, decimals)} at the
         cliff, on top of the tranches
+        {now !== undefined && now >= schedule.cliff && ' (vests at creation)'}
       </li>
     ) : null;
   if (curve.kind === 'tranches') {
@@ -121,12 +126,14 @@ export const VestingDetails = ({ details }: { details: Details }) => {
   const now = details.now;
   const atCreation = details.entries.map((entry) =>
     now === undefined
-      ? { tranches: 0, amount: 0n }
+      ? { tranches: 0, cliff: 0n, amount: 0n }
       : vestedAtCreation(entry, now)
   );
-  const past = atCreation.filter((share) => share.tranches > 0);
+  // By amount: a cliff release that has passed counts too (review of PR #47).
+  const past = atCreation.filter((share) => share.amount > 0n);
   const pastAmount = past.reduce((sum, share) => sum + share.amount, 0n);
   const pastTranches = past.reduce((sum, share) => sum + share.tranches, 0);
+  const pastCliffs = past.filter((share) => share.cliff > 0n).length;
 
   return (
     <div className={box}>
@@ -151,7 +158,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
         <p className={`mt-1 ${amber}`}>
           Claimable as soon as it is created, in all:{' '}
           {amount(pastAmount, details.decimals)} {details.token} (
-          {tranchesOf(pastTranches)} of {past.length} vesting
+          {releasesOf(pastTranches, pastCliffs)} of {past.length} vesting
           {past.length === 1 ? '' : 's'})
         </p>
       )}
@@ -164,11 +171,11 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                 {amount(entry.total, details.decimals)} {details.token}
               </span>
             </p>
-            {atCreation[at].tranches > 0 && (
+            {atCreation[at].amount > 0n && (
               <p className={amber}>
                 Claimable as soon as it is created:{' '}
                 {amount(atCreation[at].amount, details.decimals)}{' '}
-                {details.token} ({tranchesOf(atCreation[at].tranches)})
+                {details.token} ({shareOf(atCreation[at])})
               </p>
             )}
             <ScheduleLines
