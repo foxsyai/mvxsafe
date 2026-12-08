@@ -355,4 +355,49 @@ describe('the reads a passing date starts', () => {
     expect(readsOf(card)).toBe(1);
     expect(document.body.textContent).toContain('Vests at creation, as of');
   });
+
+  /** The timers the page sets with no wait at all while `ms` go by. */
+  const zeroWaits = async (ms: number) => {
+    const spy = jest.spyOn(window, 'setTimeout');
+    try {
+      await live(ms);
+      return spy.mock.calls.filter(([, wait]) => !wait).length;
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  // Re-review of PR #47 (medium): a card carried out or discarded kept its
+  // answer, and at its next date the page found nothing to read and set its
+  // timer again at once, without end.
+  it('a card that left the page before its date is not waited on', async () => {
+    await openAt(BEFORE);
+    // Carried out elsewhere: the next read of the safe no longer lists it.
+    (readPendingActions as jest.Mock).mockReset().mockResolvedValue([]);
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('mvxsafe:settled', { detail: { addresses: [SAFE] } })
+      );
+    });
+    await live(3000);
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    await live((MIDNIGHT - 30 - BEFORE) * 1000);
+    expect(await zeroWaits(60 * 1000)).toBeLessThan(5);
+  });
+
+  // The same loop, while a read for a date took more than a minute.
+  it('a read for a date that takes minutes is tried again once a minute, not at once', async () => {
+    const card = cardOf([ALICE]);
+    (readPendingActions as jest.Mock).mockReset().mockResolvedValue([card]);
+    await openAt(BEFORE);
+    expect(readsOf(card)).toBe(1);
+    // From here on mvxvest does not answer.
+    mockFactsRead.next = () => new Promise(() => undefined);
+    await live((MIDNIGHT + 5 - BEFORE) * 1000);
+    // The read for the date has started and hangs.
+    expect(readsOf(card)).toBe(2);
+    expect(await zeroWaits(3 * 60 * 1000)).toBeLessThan(5);
+    // Still one read under way, not a second on top of it.
+    expect(readsOf(card)).toBe(2);
+  });
 });

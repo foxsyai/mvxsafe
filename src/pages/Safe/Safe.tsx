@@ -522,7 +522,15 @@ const SafeView = ({ address }: { address: string }) => {
   };
   useEffect(() => {
     const { last } = dateReads.current;
+    // Only the cards on the page: one carried out or discarded keeps its
+    // answer, and waiting on it would set the timer again at once, without
+    // end (re-review of PR #47).
+    const shownIds = new Set([
+      ...(pending ?? []).map((action) => action.actionId),
+      ...(wanted ? [wanted.actionId] : [])
+    ]);
     const due = Object.entries(cardChecks).flatMap(([id, answer]) => {
+      if (!shownIds.has(Number(id))) return [];
       const at = nextChangeOf(answer.vesting);
       if (at === null) return [];
       // A second late, so the read sees the date as passed; and not within a
@@ -540,14 +548,19 @@ const SafeView = ({ address }: { address: string }) => {
       () => {
         const now = Date.now();
         for (const card of due)
-          if (card.from <= now) readAgainAt.current(card.id);
+          if (card.from <= now) {
+            // Counted as tried whether or not a read starts: one still under
+            // way is not tried again for a minute.
+            last.set(card.id, now);
+            readAgainAt.current(card.id);
+          }
         // Set again: for a card still due, or a date further off.
         setRearm((count) => count + 1);
       },
       Math.min(2 ** 31 - 1, Math.max(0, from - Date.now()))
     );
     return () => clearTimeout(timer);
-  }, [cardChecks, rearm]);
+  }, [cardChecks, rearm, pending, wanted]);
 
   // True when a date on this card has passed since it was read: what it says
   // vests at creation is no longer what would.
