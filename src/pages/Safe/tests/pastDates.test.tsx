@@ -339,7 +339,9 @@ describe('a card on the screen while a tranche date passes', () => {
     await settle(0);
     expect(signAction).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/Nothing was sent: worked out again at this moment/)
+      screen.getByText(
+        /Nothing was sent: worked out at that moment, this card could not be/
+      )
     ).toBeInTheDocument();
     expect(document.body.textContent).toMatch(/differ by more than a day/);
     expect(button('Sign')).toBeDisabled();

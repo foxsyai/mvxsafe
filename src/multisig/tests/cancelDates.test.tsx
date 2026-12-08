@@ -233,6 +233,29 @@ describe('a cancel card at a date', () => {
     expect(screen.queryByText(/vested by/)).toBeNull();
   });
 
+  // Sixth review of PR #50: steps of a second would hold nearly every press.
+  it('a stepped vesting with steps of a minute or less: its share stands a minute', async () => {
+    mockVesting.current = {
+      ...tranches,
+      schedule: {
+        start: T - 100,
+        cliff: T - 100,
+        cliffAmount: 0n,
+        end: T + 100,
+        curve: { kind: 'stepped', interval: 1 }
+      } as Schedule,
+      claimed: 0n,
+      vested: 5n * UNIT
+    };
+    const card = await inspectAction(await cancelAction(), SAFE);
+    expect(texts(card.checks)).toContain(
+      `5 ${TOKEN} not yet vested comes back`
+    );
+    expect(outOfDate(card.vesting, T + 5)).toBe(false);
+    expect(outOfDate(card.vesting, T + 60)).toBe(false);
+    expect(outOfDate(card.vesting, T + 61)).toBe(true);
+  });
+
   it('a stepped vesting: worked out at each step', async () => {
     mockVesting.current = {
       ...tranches,

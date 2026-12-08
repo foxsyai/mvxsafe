@@ -940,9 +940,10 @@ const SafeView = ({ address }: { address: string }) => {
         )}
         {datePassed[action.actionId] === 'held' && (
           <p className='mt-2 text-xs text-[#FBBF24]'>
-            Nothing was sent: worked out again at this moment, this card cannot
-            be signed. The network's clock is read again; the red line on the
-            card says what is wrong.
+            Nothing was sent: worked out at that moment, this card could not be
+            signed. The network's clock was read again and the card worked out
+            on it. If a red line on it says what is wrong, it stays held; if
+            not, check it, then press again.
           </p>
         )}
         {datePassed[action.actionId] === 'date' && (

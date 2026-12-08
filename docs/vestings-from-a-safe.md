@@ -156,7 +156,8 @@ A vesting action is **green only when** it goes to the pinned mvxvest running an
   failed) leaves the card with no figure of mvxsafe's: it is **red** and held until the page is
   loaded again. When a date of the vesting passes, the card is worked out again with no new read. A
   press on a card that no longer says what the cancel pays back sends nothing and works it out
-  again, as on a batch's card;
+  again, as on a batch's card; so does a press on a card that, worked out at that moment, would be
+  held. A stepped share with steps of a minute or less stands a minute, as a linear one does;
 - **red** for the same call to any other contract;
 - **red** for one of mvxvest's keys leaving the safe any other way than its own cancel on mvxvest:
   whoever holds a cancel key can cancel that vesting and take what has not vested. The card says

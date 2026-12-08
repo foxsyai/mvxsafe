@@ -360,9 +360,39 @@ describe('a cancel card on the screen while a tranche date passes', () => {
     await settle(0);
     expect(signAction).not.toHaveBeenCalled();
     expect(
-      screen.getByText(/Nothing was sent: worked out again at this moment/)
+      screen.getByText(
+        /Nothing was sent: worked out at that moment, this card could not be/
+      )
     ).toBeInTheDocument();
     expect(says("The network's clock could not be read")).toBe(true);
     expect(button('Sign')).toBeDisabled();
+  });
+
+  // Sixth review of PR #50: the clock read after a held press answers.
+  it('a held press whose clock read then answers: the card is signable and the note says to check it', async () => {
+    mockChain.stamp = BEFORE;
+    (readVestingFacts as jest.Mock).mockImplementation(async () => {
+      await readNetworkClock();
+      return mockFacts;
+    });
+    await openAt(BEFORE - 3 * 3600);
+    jest.setSystemTime((BEFORE - 3600) * 1000);
+    mockChain.stamp = 0;
+    await act(async () => {
+      await readNetworkClock();
+    });
+    // The API answers again by the time Sign is pressed.
+    mockChain.stamp = BEFORE + 7200;
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(signAction).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/If a red line on it says what is wrong, it stays held/)
+    ).toBeInTheDocument();
+    expect(says("The network's clock could not be read")).toBe(false);
+    expect(button('Sign')).toBeEnabled();
+    fireEvent.click(button('Sign'));
+    await settle(0);
+    expect(signAction).toHaveBeenCalledTimes(1);
   });
 });
