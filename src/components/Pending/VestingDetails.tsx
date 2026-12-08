@@ -1,5 +1,5 @@
 import { formatUnits, visible } from 'multisig/describe';
-import { vestedAtCreation } from 'multisig/vesting';
+import { utcMinute, vestedAtCreation } from 'multisig/vesting';
 import type { AtCreation, Schedule } from 'multisig/vesting';
 import { releasesOf } from 'multisig/vestingCard';
 import type { VestingDetails as Details } from 'multisig/vestingCard';
@@ -11,8 +11,9 @@ import type { VestingDetails as Details } from 'multisig/vestingCard';
 // and what each vesting and the batch can claim at once is said, the same in
 // the form and on the card (past tranche dates, 8 Dec 2026).
 
-const when = (seconds: number) =>
-  `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+// Total, so a date past any calendar cannot throw while the card is drawn
+// (VEST-01, audit of 8 Dec 2026).
+const when = utcMinute;
 
 const amount = (raw: bigint, decimals: number | null) =>
   decimals === null
@@ -184,6 +185,14 @@ export const VestingDetails = ({ details }: { details: Details }) => {
         )}
         .
       </p>
+      {now !== undefined && (
+        // On every batch, so a signer can tell the second it was judged at,
+        // also when nothing vests at creation (VEST-02, VEST-04).
+        <p className='mt-1 text-[#6B7280]'>
+          Worked out as of {when(now)}: what is dated up to then vests at
+          creation.
+        </p>
+      )}
       {past.length > 0 && (
         <p className={`mt-1 ${amber}`}>
           Claimable as soon as it is created, in all:{' '}

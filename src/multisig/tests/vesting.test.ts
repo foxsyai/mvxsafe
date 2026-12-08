@@ -711,11 +711,16 @@ describe('tranche dates in the past', () => {
         curve: kind === 'linear' ? { kind } : { kind, interval: 7 * DAY }
       }
     });
-    // A linear or stepped curve, said as read, at its end only: a stepped
-    // curve's steps no longer count, so a step of one second cannot make the
-    // page read the card again and again (re-review of PR #47).
+    // A linear curve, said as worked out, at its end only. A stepped curve at
+    // its next step: the page works the card out again from what it holds,
+    // with no read, so a step of one second costs the network nothing
+    // (VEST-02, VEST-03, audit of 8 Dec 2026).
+    expect(NOW).toBeGreaterThan(FIRST);
     expect(nextVestingChange([curve('linear')], NOW)).toBe(FIRST + 40 * DAY);
-    expect(nextVestingChange([curve('stepped')], NOW)).toBe(FIRST + 40 * DAY);
+    const nextStep =
+      FIRST + (Math.floor((NOW - FIRST) / (7 * DAY)) + 1) * 7 * DAY;
+    expect(nextStep).toBeLessThan(FIRST + 40 * DAY);
+    expect(nextVestingChange([curve('stepped')], NOW)).toBe(nextStep);
     const everySecond = {
       ...curve('stepped'),
       schedule: {
@@ -723,7 +728,7 @@ describe('tranche dates in the past', () => {
         curve: { kind: 'stepped' as const, interval: 1 }
       }
     };
-    expect(nextVestingChange([everySecond], NOW)).toBe(FIRST + 40 * DAY);
+    expect(nextVestingChange([everySecond], NOW)).toBe(NOW + 1);
   });
 
   // Re-review of PR #47 (low): a hand-built linear or stepped schedule with

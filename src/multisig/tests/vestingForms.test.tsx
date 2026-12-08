@@ -24,6 +24,7 @@ import { CancelVestingForm } from 'components/Propose/CancelVestingForm';
 import { ProposePanel } from 'components/Propose/ProposePanel';
 import { VestingForm } from 'components/Propose/VestingForm';
 import { proposeCancelVesting, proposeVestings } from 'multisig/actions';
+import { readNetworkClock, resetNetworkClock } from 'multisig/clock';
 import {
   batchBudget,
   mvxvestFor,
@@ -568,6 +569,89 @@ describe('Create vestings with tranches in the past', () => {
         ])
       }
     ]);
+  });
+
+  // VEST-04 (audit of 8 Dec 2026): the form judged the dates on this
+  // computer's clock alone. One three hours behind the network asked for no
+  // tick for a tranche the network had passed.
+  describe("on a computer whose clock is behind the network's", () => {
+    const network = jest.requireMock('multisig/network');
+    const plainFresh = network.apiFresh;
+    const local = (today + DAY - 2 * 3600) * 1000;
+    const clockRows = [
+      `${ALICE}, ${day(1)}, 4`,
+      `${ALICE}, ${day(200)}, 6`
+    ].join('\n');
+    const openWith = async (stamp: number) => {
+      jest.spyOn(Date, 'now').mockReturnValue(local);
+      network.apiFresh = async (path: string) =>
+        path.startsWith('/blocks') ? [{ timestamp: stamp }] : plainFresh(path);
+      await readNetworkClock();
+      await renderVesting();
+      rows(clockRows);
+    };
+    afterEach(() => {
+      network.apiFresh = plainFresh;
+      resetNetworkClock();
+      jest.restoreAllMocks();
+    });
+
+    it('control: clocks that agree, the tranche is still to come', async () => {
+      await openWith(today + DAY - 2 * 3600);
+      expect(screen.queryByText('(vests at creation)')).toBeNull();
+      expect(
+        screen.queryByLabelText(/Some tranches are in the past/)
+      ).toBeNull();
+      expect(propose()).toBeEnabled();
+    });
+
+    const APART =
+      /This computer's clock and the network's differ by more than a day/;
+    const UNREAD = /The network's clock could not be read/;
+
+    it('clocks more than a day apart: nothing is proposed', async () => {
+      await openWith(today + 3 * DAY);
+      expect(screen.getByText(APART)).toBeInTheDocument();
+      expect(propose()).toBeDisabled();
+    });
+
+    // Re-review of PR #48: a first clock read that failed, then clocks found
+    // a day apart by the read at Propose.
+    it('a clock unread is said in amber, and clocks found apart at Propose refuse the batch', async () => {
+      const facts = jest.requireMock('multisig/vestingReads')
+        .readVestingFacts as jest.Mock;
+      await openWith(0);
+      expect(screen.getByText(UNREAD)).toBeInTheDocument();
+      expect(propose()).toBeEnabled();
+      network.apiFresh = async (path: string) =>
+        path.startsWith('/blocks')
+          ? [{ timestamp: today + 3 * DAY }]
+          : plainFresh(path);
+      facts.mockImplementationOnce(async () => {
+        await readNetworkClock();
+        return mockFacts.current;
+      });
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      expect(proposeVestings).not.toHaveBeenCalled();
+      expect(screen.getAllByText(APART).length).toBeGreaterThan(0);
+    });
+
+    it('a date the network has passed vests at creation, and the builder is given its second', async () => {
+      await openWith(today + DAY + 3600);
+      expect(screen.getAllByText('(vests at creation)')).toHaveLength(1);
+      expect(propose()).toBeDisabled();
+      fireEvent.click(tick());
+      await act(async () => {
+        fireEvent.click(propose());
+      });
+      expect(proposeVestings).toHaveBeenCalledTimes(1);
+      const [, , input] = (proposeVestings as jest.Mock).mock.calls[0];
+      expect(input.now).toBe(today + DAY + 3600);
+      expect(input.pastTicked).toBe(pastKeyOf(input.entries, input.now, TOKEN));
+      expect(input.pastTicked).not.toBe('');
+    });
   });
 
   it('a tick stands only for the tranches it was given: other rows untick it', async () => {

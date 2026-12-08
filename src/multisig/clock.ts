@@ -1,0 +1,111 @@
+// The time that decides what vests at creation is the block's that carries
+// the action out, not this computer's. A computer whose clock is behind (a
+// wrong time zone, a clock never set) showed a tranche that had passed on the
+// network as one still to come, with Sign live (audit of 8 Dec 2026,
+// VEST-04). So the vestings are judged on the later of the two clocks: this
+// computer's or the network's as its latest block gives it.
+
+import { apiFresh } from './network';
+
+// Read again at most once a minute, unless this computer's clock was set or
+// it slept meanwhile: then at the next chance.
+const READ_GAP_MS = 60000;
+const JUMP_MS = 5000;
+// Believed up to a day ahead: a wrong time zone is at most fourteen hours. An
+// answer further ahead is not taken on the API's word, since a clock pushed
+// that far would hide that a schedule ends more than 30 years ahead. Clocks
+// further apart than that, either way, are said in red (review of PR #48).
+const MOST_AHEAD = 86400;
+
+// A clock nobody sets, which a change of this computer's time leaves alone.
+const steady = () =>
+  typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+// The latest block's time and when it was read on both clocks.
+let anchor: { stamp: number; steady: number; wall: number } | null = null;
+// The last read failed and no clock that can be trusted is known.
+let failed = false;
+let reading: Promise<void> | null = null;
+
+const localSeconds = () => Math.floor(Date.now() / 1000);
+
+/** The network's second now, carried on from its block (null when unknown). */
+const networkSeconds = () =>
+  anchor ? anchor.stamp + Math.floor((steady() - anchor.steady) / 1000) : null;
+
+/**
+ * True when this computer's clock and the steady one have parted since the
+ * network's was read: the computer slept (where the steady clock stands still
+ * meanwhile) or its time was set. The network's second carried on from the
+ * block is then not to be trusted until it has been read again (review of PR
+ * #48).
+ */
+export const clockJumped = () => {
+  if (!anchor) return false;
+  const passed = steady() - anchor.steady;
+  return Math.abs(Date.now() - anchor.wall - passed) >= JUMP_MS;
+};
+
+const readRecently = () =>
+  anchor !== null && steady() - anchor.steady < READ_GAP_MS && !clockJumped();
+
+/** The second it is now: this computer's or the network's when that is later. */
+export const nowSeconds = () => {
+  const local = localSeconds();
+  const network = networkSeconds();
+  if (network === null) return local;
+  const gap = network - local;
+  return gap > 0 && gap <= MOST_AHEAD ? network : local;
+};
+
+/** How many seconds the network's clock is ahead of this computer's (0 when it is not). */
+export const networkAhead = () => nowSeconds() - localSeconds();
+
+/**
+ * What cannot be said of the clock: 'apart' when the network's and this
+ * computer's differ by more than a day either way, 'unread' when the
+ * network's could not be read, '' when the second can be trusted.
+ */
+export const clockDoubt = (): '' | 'unread' | 'apart' => {
+  const network = networkSeconds();
+  if (network !== null && Math.abs(network - localSeconds()) > MOST_AHEAD)
+    return 'apart';
+  return network === null && failed ? 'unread' : '';
+};
+
+/**
+ * Reads the network's time from its latest block, at most once a minute.
+ * Never throws: a clock that could not be read leaves the last one known,
+ * unless this computer's clock has moved since, which leaves none.
+ */
+export const readNetworkClock = (): Promise<void> => {
+  if (reading) return reading;
+  if (readRecently()) return Promise.resolve();
+  reading = (async () => {
+    let stamp = NaN;
+    try {
+      const blocks = await apiFresh<{ timestamp?: number }[]>(
+        '/blocks?size=1&fields=timestamp'
+      );
+      stamp = Number(blocks?.[0]?.timestamp);
+    } catch {
+      // Unread: said below.
+    }
+    if (Number.isSafeInteger(stamp) && stamp > 0) {
+      anchor = { stamp, steady: steady(), wall: Date.now() };
+      failed = false;
+    } else if (!anchor || clockJumped()) {
+      anchor = null;
+      failed = true;
+    }
+    reading = null;
+  })();
+  return reading;
+};
+
+/** For tests: forget what was read. */
+export const resetNetworkClock = () => {
+  anchor = null;
+  failed = false;
+  reading = null;
+};

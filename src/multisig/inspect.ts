@@ -41,7 +41,8 @@ import { readVestingCall } from './vesting';
 import {
   inspectVesting,
   keyLeavingChecks,
-  VestingDetails
+  VestingDetails,
+  VestingInspection
 } from './vestingCard';
 import { WireCall, wireCall } from './wireCall';
 
@@ -102,6 +103,11 @@ export interface Inspection {
   hold?: boolean;
   /** For a vesting action: every vesting it creates, or the key it cancels with. */
   vesting?: VestingDetails;
+  /**
+   * For a batch of vestings: the same card at another second, worked out from
+   * what was read, when a date on it passes (VEST-02, VEST-03).
+   */
+  at?: (now: number) => Inspection;
 }
 
 /** What a card gets when its checks could not be run: never an empty list. */
@@ -834,6 +840,7 @@ export const inspectCall = async (
     checks.push(
       ...(await keyLeavingChecks({ to, endpoint: called, args, safe }))
     );
+  const vestingFrom = checks.length;
   if (vesting) {
     checks.push(...vesting.checks);
     // Never less than devnet measured: a trial from the safe's shard can see
@@ -894,10 +901,22 @@ export const inspectCall = async (
       text: `A call to ${contract} needs about ${(Number(perform.need) / 1e6).toLocaleString('en-US')}M gas where it runs, so carrying this out is given that contract's default, ${perform.gasLimit.toLocaleString('en-US')}. With much less it runs out and the action is used up.`
     });
   }
-  const hold = held ? { hold: true } : {};
-  return vesting?.details
-    ? { checks, perform, vesting: vesting.details, ...hold }
-    : { checks, perform, ...hold };
+  if (!vesting?.details)
+    return { checks, perform, ...(held ? { hold: true } : {}) };
+  // A batch's own lines are the only ones that change with the time.
+  const before = checks.slice(0, vestingFrom);
+  const after = checks.slice(vestingFrom + vesting.checks.length);
+  const composed = (part: VestingInspection): Inspection => {
+    const again = part.at;
+    return {
+      checks: [...before, ...part.checks, ...after],
+      perform,
+      vesting: part.details,
+      ...(held || part.hold ? { hold: true } : {}),
+      ...(again ? { at: (now: number) => composed(again(now)) } : {})
+    };
+  };
+  return composed(vesting);
 };
 
 /**

@@ -6,6 +6,7 @@
 // cancel what goes to the beneficiary and what comes back to the safe.
 
 import { Address } from '@multiversx/sdk-core';
+import { clockDoubt, networkAhead, nowSeconds } from './clock';
 import { formatUnits, readTokenMeta, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
@@ -18,6 +19,8 @@ import {
   mvxvestFor,
   nextVestingChange,
   Payment,
+  utcMinute,
+  vestedAtCreation,
   VESTING_LIMITS,
   VestingCall,
   vestingContractProblem,
@@ -68,10 +71,16 @@ export interface VestingInspection {
   details?: VestingDetails;
   /** What carrying it out needs where mvxvest runs, before the fifth. */
   need: bigint;
+  /**
+   * For a batch: the same checks at another second, worked out from what was
+   * read, so a date that passes needs no new read (VEST-03).
+   */
+  at?: (now: number) => VestingInspection;
+  /** Sign and Carry it out are held: what vests at creation cannot be said. */
+  hold?: boolean;
 }
 
-const when = (seconds: number) =>
-  `${new Date(seconds * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+const when = utcMinute;
 
 const amountIn = (raw: bigint, token: string, decimals: number | null) =>
   decimals === null
@@ -110,6 +119,42 @@ export const nextChangeOf = (details?: VestingDetails): number | null =>
     ? nextVestingChange(details.entries, details.now)
     : null;
 
+// A linear share is said as of the second the card was worked out: this much
+// later, it still stands for what the signer saw.
+const LINEAR_DRIFT_SECONDS = 60;
+
+/**
+ * Whether what a batch card says vests at creation is no longer what would at
+ * `now`: a tranche, a cliff, a step or the end has passed since the card was
+ * worked out or a linear share has grown for more than a minute. Sign and
+ * Carry it out are held on such a card until it has been worked out again,
+ * whatever the curve (VEST-02, audit of 8 Dec 2026).
+ */
+export const outOfDate = (
+  details: VestingDetails | undefined,
+  now: number
+): boolean => {
+  if (details?.kind !== 'create' || details.now === undefined) return false;
+  const then = details.now;
+  return details.entries.some((entry) => {
+    const said = vestedAtCreation(entry, then);
+    const would = vestedAtCreation(entry, now);
+    if (
+      said.amount === would.amount &&
+      said.tranches === would.tranches &&
+      said.cliff === would.cliff
+    )
+      return false;
+    const { schedule } = entry;
+    const growing =
+      schedule.curve?.kind === 'linear' &&
+      said.cliff === would.cliff &&
+      then >= Number(schedule.cliff) &&
+      now < Number(schedule.end);
+    return !(growing && now >= then && now - then <= LINEAR_DRIFT_SECONDS);
+  });
+};
+
 const bad = (text: string, advisory = false): Check => ({
   tone: 'bad',
   text,
@@ -147,7 +192,7 @@ const sumsOf = (payments: Payment[]) => {
 export const inspectVesting = async (
   call: VestingCall,
   safe: string,
-  now = Math.floor(Date.now() / 1000),
+  readAt?: number,
   { egld = 0n, actionBytes = 0 }: CallExtras = {}
 ): Promise<VestingInspection> => {
   const pin = mvxvestFor(networkName);
@@ -217,187 +262,226 @@ export const inspectVesting = async (
     ? await readTokenMeta(token, false)
     : { decimals: null };
 
-  const contract = vestingContractProblem(pin, facts);
-  checks.push(
-    contract
-      ? bad(contract)
-      : ok(
-          `mvxvest at ${pin.address} runs a release mvxsafe accepts (code hash ${facts.codeHash!.slice(0, 8)}...), with its keys ${pin.claimKey} and ${pin.cancelKey}.`
-        )
-  );
-  if (facts.creationPaused)
+  // Everything below is worked out from what was read and the second given,
+  // so a date that passes is worked out again from the same reads, with no
+  // new one (VEST-03, audit of 8 Dec 2026).
+  const early = [...checks];
+  const judge = (now: number): VestingInspection => {
+    const checks: Check[] = [...early];
+    const contract = vestingContractProblem(pin, facts);
     checks.push(
-      bad(
-        'mvxvest has paused the creation of vestings. Carried out now, this fails: the tokens come back to the safe and the action is used up.',
-        true
-      )
+      contract
+        ? bad(contract)
+        : ok(
+            `mvxvest at ${pin.address} runs a release mvxsafe accepts (code hash ${facts.codeHash!.slice(0, 8)}...), with its keys ${pin.claimKey} and ${pin.cancelKey}.`
+          )
     );
-
-  if (!usual) {
-    const list = call.payments
-      .map((paid) =>
-        amountIn(
-          paid.amount,
-          paid.nonce > 0n ? keyIdentifier(paid.token, paid.nonce) : paid.token,
-          null
-        )
-      )
-      .join(', ');
-    checks.push(
-      bad(
-        `It pays in ${call.payments.length} transfer${call.payments.length === 1 ? '' : 's'} (${list}), a shape mvxsafe never proposes: one transfer of one token${expectedFeeShape(facts) ? ' and one of EGLD for the fee' : ''}. ${tokens.length > 1 || !fungible ? 'mvxvest takes one fungible token only: carried out, it fails and the action is used up. ' : ''}Check it in the explorer with every board member.`
-      )
-    );
-  }
-
-  // What is paid against what mvxvest wants now.
-  const expected = vestingPayment(batch.entries, facts);
-  if (fungible) {
-    if (paidToken === expected.tokenAmount && paidEgld === expected.egldFee) {
-      checks.push(
-        expected.tokenFee === 0n && expected.egldFee === 0n
-          ? ok(
-              `mvxvest's fees read zero now: it pays exactly the vestings' ${amountIn(expected.sum, token, decimals)}.`
-            )
-          : ok(
-              `It pays exactly what mvxvest wants now: ${amountIn(expected.sum, token, decimals)} for the vestings, ${amountIn(expected.tokenFee, token, decimals)} of token fee (${facts.tokenFeeBps / 100}% of each) and ${egldOf(expected.egldFee)} of fee (${egldOf(facts.fee)} a vesting). The fees go to mvxvest's owner.`
-            )
-      );
-    } else {
+    if (facts.creationPaused)
       checks.push(
         bad(
-          `mvxvest's fees are now ${egldOf(facts.fee)} a vesting and ${facts.tokenFeeBps / 100}% of each, so it wants exactly ${amountIn(expected.tokenAmount, token, decimals)} and ${egldOf(expected.egldFee)}. This action pays ${amountIn(paidToken, token, decimals)} and ${egldOf(paidEgld)}. Carried out now it fails: the tokens come back to the safe and the action is used up. Discard it and propose it again.`,
+          'mvxvest has paused the creation of vestings. Carried out now, this fails: the tokens come back to the safe and the action is used up.',
           true
+        )
+      );
+
+    if (!usual) {
+      const list = call.payments
+        .map((paid) =>
+          amountIn(
+            paid.amount,
+            paid.nonce > 0n
+              ? keyIdentifier(paid.token, paid.nonce)
+              : paid.token,
+            null
+          )
+        )
+        .join(', ');
+      checks.push(
+        bad(
+          `It pays in ${call.payments.length} transfer${call.payments.length === 1 ? '' : 's'} (${list}), a shape mvxsafe never proposes: one transfer of one token${expectedFeeShape(facts) ? ' and one of EGLD for the fee' : ''}. ${tokens.length > 1 || !fungible ? 'mvxvest takes one fungible token only: carried out, it fails and the action is used up. ' : ''}Check it in the explorer with every board member.`
         )
       );
     }
-    if (typeof facts.safeBalance === 'bigint' && facts.safeBalance < paidToken)
-      checks.push(
-        bad(
-          `The safe holds ${amountIn(facts.safeBalance, token, decimals)}, less than this pays. Carried out now, it fails.`,
-          true
-        )
-      );
-  }
-  if (typeof facts.safeEgld === 'bigint' && facts.safeEgld < paidEgld)
-    checks.push(
-      bad(
-        `The safe holds ${egldOf(facts.safeEgld)}, less than the ${egldOf(paidEgld)} of fees this pays. Carried out now, it fails.`,
-        true
-      )
-    );
-  if (!facts.safePayableBySc)
-    checks.push(
-      bad(
-        'This safe is not payable by smart contracts: the cancel keys mvxvest sends back may never reach it. Do not sign it.'
-      )
-    );
 
-  // The vestings themselves, held to the rules the form keeps (VCD-02, VCD-03).
-  // mvxvest takes between 1 and its most (create.rs, ERR_BATCH_SIZE).
-  if (batch.entries.length === 0)
-    checks.push(
-      bad(
-        'It creates no vesting: mvxvest refuses an empty batch. Carried out, it fails and the action is used up. Do not sign it.'
-      )
-    );
-  const max = batch.cancelable
-    ? VESTING_LIMITS.batchCancelable
-    : VESTING_LIMITS.contractBatch;
-  if (batch.entries.length > max)
-    checks.push(
-      bad(
-        `${batch.entries.length} vestings, where mvxvest takes at most ${max} in one transaction. Carried out, it fails and the action is used up.`
-      )
-    );
-  const labelBytes = new TextEncoder().encode(batch.label).length;
-  if (labelBytes > VESTING_LIMITS.labelBytes)
-    checks.push(
-      bad(
-        `Its label is ${labelBytes} bytes, where mvxvest takes at most ${VESTING_LIMITS.labelBytes}. Carried out, it fails and the action is used up.`
-      )
-    );
-  // Tranches dated in the past vest at creation: information for every
-  // co-signer, not a mistake (past tranche dates, 8 Dec 2026). Each vesting's
-  // share is in the list above; the batch's is said once here.
-  const past = { vestings: 0, tranches: 0, cliffs: 0, curves: 0, amount: 0n };
-  for (const [at, entry] of batch.entries.entries()) {
-    const issues = entryIssues(entry, at, {
-      safe,
-      pin,
-      now,
-      payableContracts: facts.payableContracts,
-      format: (raw) => amountIn(raw, token, decimals)
-    });
-    for (const issue of issues) {
-      if (issue.kind === 'past') {
-        past.vestings += 1;
-        past.tranches += issue.tranches ?? 0;
-        if ((issue.cliff ?? 0n) > 0n) past.cliffs += 1;
-        if ((issue.curve ?? 0n) > 0n) past.curves += 1;
-        past.amount += issue.amount ?? 0n;
-      } else if (issue.kind === 'refused')
+    // What is paid against what mvxvest wants now.
+    const expected = vestingPayment(batch.entries, facts);
+    if (fungible) {
+      if (paidToken === expected.tokenAmount && paidEgld === expected.egldFee) {
+        checks.push(
+          expected.tokenFee === 0n && expected.egldFee === 0n
+            ? ok(
+                `mvxvest's fees read zero now: it pays exactly the vestings' ${amountIn(expected.sum, token, decimals)}.`
+              )
+            : ok(
+                `It pays exactly what mvxvest wants now: ${amountIn(expected.sum, token, decimals)} for the vestings, ${amountIn(expected.tokenFee, token, decimals)} of token fee (${facts.tokenFeeBps / 100}% of each) and ${egldOf(expected.egldFee)} of fee (${egldOf(facts.fee)} a vesting). The fees go to mvxvest's owner.`
+              )
+        );
+      } else {
         checks.push(
           bad(
-            `${issue.text} Carried out, the batch fails and the action is used up.`
+            `mvxvest's fees are now ${egldOf(facts.fee)} a vesting and ${facts.tokenFeeBps / 100}% of each, so it wants exactly ${amountIn(expected.tokenAmount, token, decimals)} and ${egldOf(expected.egldFee)}. This action pays ${amountIn(paidToken, token, decimals)} and ${egldOf(paidEgld)}. Carried out now it fails: the tokens come back to the safe and the action is used up. Discard it and propose it again.`,
+            true
           )
         );
-      else if (issue.kind === 'shape')
-        checks.push(bad(`${issue.text} Do not sign it.`));
-      else checks.push(bad(issue.text));
-    }
-    // A contract that can receive the key may still never claim (VCD-06).
-    if (
-      entry.beneficiary !== safe &&
-      entry.beneficiary !== pin.address &&
-      (facts.payableContracts ?? []).includes(entry.beneficiary)
-    ) {
-      const line = `Vesting ${at + 1}: the beneficiary ${entry.beneficiary} is a contract. It can claim only if its own code can send the claim key back to mvxvest; a safe made with mvxsafe cannot.`;
-      checks.push(
-        batch.cancelable
-          ? warn(line)
-          : bad(`${line} Not cancelable, its tokens would stay locked.`)
-      );
-    }
-  }
-  if (past.vestings > 0)
-    checks.push(
-      warn(
-        `Vests at creation, as of ${when(now)} when this card was read: ${releasesOf(past.tranches, past.cliffs, past.curves)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'}. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
+      }
+      if (
+        typeof facts.safeBalance === 'bigint' &&
+        facts.safeBalance < paidToken
       )
-    );
-  checks.push(
-    batch.cancelable
-      ? ok(
-          `Cancelable: mvxvest sends this safe one cancel key per vesting, ${batch.entries.length} in all. With a key the board can stop that vesting later and get back what has not vested.`
+        checks.push(
+          bad(
+            `The safe holds ${amountIn(facts.safeBalance, token, decimals)}, less than this pays. Carried out now, it fails.`,
+            true
+          )
+        );
+    }
+    if (typeof facts.safeEgld === 'bigint' && facts.safeEgld < paidEgld)
+      checks.push(
+        bad(
+          `The safe holds ${egldOf(facts.safeEgld)}, less than the ${egldOf(paidEgld)} of fees this pays. Carried out now, it fails.`,
+          true
         )
-      : warn(
-          'Not cancelable: once carried out, nobody can stop these vestings or get their tokens back.'
+      );
+    if (!facts.safePayableBySc)
+      checks.push(
+        bad(
+          'This safe is not payable by smart contracts: the cancel keys mvxvest sends back may never reach it. Do not sign it.'
         )
-  );
+      );
 
-  return {
-    checks,
-    details: {
-      kind: 'create',
-      contract: call.contract,
-      token,
-      decimals,
-      cancelable: batch.cancelable,
-      label: batch.label,
-      entries: batch.entries,
-      paidToken,
-      paidEgld,
-      now
-    },
-    need: vestingGasNeed({
-      entries: batch.entries,
-      cancelable: batch.cancelable,
-      feesPaid:
-        expected.tokenFee > 0n || expected.egldFee > 0n || paidEgld > 0n,
-      actionBytes
-    })
+    // The vestings themselves, held to the rules the form keeps (VCD-02, VCD-03).
+    // mvxvest takes between 1 and its most (create.rs, ERR_BATCH_SIZE).
+    if (batch.entries.length === 0)
+      checks.push(
+        bad(
+          'It creates no vesting: mvxvest refuses an empty batch. Carried out, it fails and the action is used up. Do not sign it.'
+        )
+      );
+    const max = batch.cancelable
+      ? VESTING_LIMITS.batchCancelable
+      : VESTING_LIMITS.contractBatch;
+    if (batch.entries.length > max)
+      checks.push(
+        bad(
+          `${batch.entries.length} vestings, where mvxvest takes at most ${max} in one transaction. Carried out, it fails and the action is used up.`
+        )
+      );
+    const labelBytes = new TextEncoder().encode(batch.label).length;
+    if (labelBytes > VESTING_LIMITS.labelBytes)
+      checks.push(
+        bad(
+          `Its label is ${labelBytes} bytes, where mvxvest takes at most ${VESTING_LIMITS.labelBytes}. Carried out, it fails and the action is used up.`
+        )
+      );
+    // Tranches dated in the past vest at creation: information for every
+    // co-signer, not a mistake (past tranche dates, 8 Dec 2026). Each vesting's
+    // share is in the list above; the batch's is said once here.
+    const past = { vestings: 0, tranches: 0, cliffs: 0, curves: 0, amount: 0n };
+    for (const [at, entry] of batch.entries.entries()) {
+      const issues = entryIssues(entry, at, {
+        safe,
+        pin,
+        now,
+        payableContracts: facts.payableContracts,
+        format: (raw) => amountIn(raw, token, decimals)
+      });
+      for (const issue of issues) {
+        if (issue.kind === 'past') {
+          past.vestings += 1;
+          past.tranches += issue.tranches ?? 0;
+          if ((issue.cliff ?? 0n) > 0n) past.cliffs += 1;
+          if ((issue.curve ?? 0n) > 0n) past.curves += 1;
+          past.amount += issue.amount ?? 0n;
+        } else if (issue.kind === 'refused')
+          checks.push(
+            bad(
+              `${issue.text} Carried out, the batch fails and the action is used up.`
+            )
+          );
+        else if (issue.kind === 'shape')
+          checks.push(bad(`${issue.text} Do not sign it.`));
+        else checks.push(bad(issue.text));
+      }
+      // A contract that can receive the key may still never claim (VCD-06).
+      if (
+        entry.beneficiary !== safe &&
+        entry.beneficiary !== pin.address &&
+        (facts.payableContracts ?? []).includes(entry.beneficiary)
+      ) {
+        const line = `Vesting ${at + 1}: the beneficiary ${entry.beneficiary} is a contract. It can claim only if its own code can send the claim key back to mvxvest; a safe made with mvxsafe cannot.`;
+        checks.push(
+          batch.cancelable
+            ? warn(line)
+            : bad(`${line} Not cancelable, its tokens would stay locked.`)
+        );
+      }
+    }
+    if (past.vestings > 0)
+      checks.push(
+        warn(
+          `Vests at creation, as of ${when(now)} when this card was worked out: ${releasesOf(past.tranches, past.cliffs, past.curves)} of ${past.vestings} vesting${past.vestings === 1 ? '' : 's'}. ${amountIn(past.amount, token, decimals)} in all can be claimed by ${past.vestings === 1 ? 'its beneficiary' : 'their beneficiaries'} as soon as this is carried out; each vesting's share is listed above. A tranche whose date passes before it is carried out vests at creation too.`
+        )
+      );
+    // mvxvest goes by the block's time. A computer that is behind is told so
+    // and the dates are judged on the network's clock (VEST-04). Clocks a day
+    // apart and a network clock that could not be read are said too (review
+    // of PR #48).
+    const doubt = clockDoubt();
+    const behind = networkAhead();
+    if (doubt === 'apart')
+      checks.push(
+        bad(
+          "This computer's clock and the network's differ by more than a day: what vests at creation cannot be said here. Set this computer's clock, then load this page again."
+        )
+      );
+    else if (doubt === 'unread')
+      checks.push(
+        warn(
+          "The network's clock could not be read: the dates on this card are judged on this computer's clock alone."
+        )
+      );
+    else if (behind >= 60)
+      checks.push(
+        warn(
+          `This computer's clock is ${behind >= 7200 ? `${Math.round(behind / 3600)} hours` : `${Math.round(behind / 60)} minute${Math.round(behind / 60) === 1 ? '' : 's'}`} behind the network's. The dates on this card are judged on the network's clock, which mvxvest goes by.`
+        )
+      );
+    checks.push(
+      batch.cancelable
+        ? ok(
+            `Cancelable: mvxvest sends this safe one cancel key per vesting, ${batch.entries.length} in all. With a key the board can stop that vesting later and get back what has not vested.`
+          )
+        : warn(
+            'Not cancelable: once carried out, nobody can stop these vestings or get their tokens back.'
+          )
+    );
+
+    return {
+      checks,
+      details: {
+        kind: 'create',
+        contract: call.contract,
+        token,
+        decimals,
+        cancelable: batch.cancelable,
+        label: batch.label,
+        entries: batch.entries,
+        paidToken,
+        paidEgld,
+        now
+      },
+      need: vestingGasNeed({
+        entries: batch.entries,
+        cancelable: batch.cancelable,
+        feesPaid:
+          expected.tokenFee > 0n || expected.egldFee > 0n || paidEgld > 0n,
+        actionBytes
+      }),
+      at: judge,
+      ...(doubt === 'apart' ? { hold: true } : {})
+    };
   };
+  return judge(readAt ?? nowSeconds());
 };
 
 /** Whether mvxvest's fees now call for an EGLD transfer beside the token. */
