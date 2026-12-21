@@ -808,19 +808,56 @@ const SafeView = ({ address }: { address: string }) => {
   // press would sign an action nobody read (FIN-WEB-07, 5 Dec 2026). So when
   // a place that held a card holds another, every button of the cards waits a
   // moment. Before the paint: the new order is never shown with live buttons.
+  // The same when a card grows or shrinks over one that could already be
+  // signed: its checks arrive after its sentence and add lines, every card
+  // under it moves, and its own Sign comes alive in the same render
+  // (F-1ad714d4f8, 21 Dec 2026). Each place says which card it holds, what
+  // its checks show, and whether its Sign waits for them no more.
   const places = [
-    ...(wanted ? [wanted.actionId] : []),
-    ...cards
-      .filter((listed) => listed.actionId !== wanted?.actionId)
-      .map((listed) => listed.actionId)
-  ].join(',');
+    ...(wanted ? [wanted] : []),
+    ...cards.filter((listed) => listed.actionId !== wanted?.actionId)
+  ]
+    .map((listed) => {
+      const answer = cardChecks[listed.actionId];
+      const shape = answer
+        ? [
+            answer.checks.length,
+            answer.failed ? 'failed' : '',
+            answer.hold ? 'hold' : '',
+            answer.upgrade ? 'upgrade' : '',
+            answer.vesting ? 'vesting' : ''
+          ].join('-')
+        : 'waiting';
+      const ready = Boolean(answer) || !listed.checksDue;
+      return `${listed.actionId}:${shape}:${ready ? 'ready' : 'due'}`;
+    })
+    .join(',');
   const placesBefore = useRef('');
   const settleRef = useRef(0);
   useLayoutEffect(() => {
-    const before = placesBefore.current ? placesBefore.current.split(',') : [];
-    const now = places ? places.split(',') : [];
+    const parse = (text: string) =>
+      (text ? text.split(',') : []).map((place) => {
+        const [id, shape, ready] = place.split(':');
+        return { id, shape, ready: ready === 'ready' };
+      });
+    const before = parse(placesBefore.current);
+    const now = parse(places);
     placesBefore.current = places;
-    if (!before.some((id, place) => place < now.length && now[place] !== id)) {
+    const moved = before.some(
+      (held, place) => place < now.length && now[place].id !== held.id
+    );
+    const grewOverLive = before.some(
+      (held, place) =>
+        place < now.length &&
+        now[place].id === held.id &&
+        now[place].shape !== held.shape &&
+        before
+          .slice(place + 1)
+          .some(
+            (below, at) => below.ready && now[place + 1 + at]?.id === below.id
+          )
+    );
+    if (!moved && !grewOverLive) {
       return;
     }
     const mine = ++settleRef.current;
