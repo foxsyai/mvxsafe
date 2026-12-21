@@ -15,6 +15,7 @@ import {
   metadataChanges,
   metadataOf,
   readTokenOperation,
+  quoted,
   toBigInt,
   tokenInCall,
   visible
@@ -29,6 +30,7 @@ import {
   TRANSFER_EXECUTE_DATA_LIMIT
 } from './gas';
 import {
+  ENDPOINT,
   isSystemContract,
   normalizeCodeHash,
   PROTOCOL_BUILTINS,
@@ -715,6 +717,24 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
 };
 
 /**
+ * A function name no contract can have: mvxsafe's form refuses it, so it comes
+ * from a proposer's own tool, and spaces, parentheses or dots in it can make
+ * the sentence read as another call (audit of 21 Dec 2026, F-af8e6d50ed and
+ * X-e6b386f494). The card holds Sign. An empty name is a plain transfer, and
+ * a name with "@" in it has its own line.
+ */
+export const functionNameChecks = (wire: WireCall): Check[] => {
+  const called = textOf(wire.endpoint);
+  if (wire.unreadable || !called || ENDPOINT.test(called)) return [];
+  return [
+    {
+      tone: 'bad',
+      text: `Its function name, ${quoted(called)}, is not one a contract can have: the sentence above shows it between quotes. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+    }
+  ];
+};
+
+/**
  * A nonce or a token count written as more than a 64-bit number (audits
  * FIN-SGN-02 and FIN-CAL-03, 5 Dec 2026). The network reads a nonce's last 8
  * bytes, so the sentence names the nonce that moves; it refuses such a count
@@ -768,9 +788,11 @@ export const inspectCall = async (
   const wire = wireCall(endpoint, storedArgs);
   const args = wire.args;
   if (wire.carried > 0) checks.push(hiddenArgumentsCheck(wire));
+  const badName = functionNameChecks(wire);
+  checks.push(...badName);
   const tooLong = beyondU64Checks(textOf(wire.endpoint), args);
   checks.push(...tooLong);
-  const held = wire.carried > 0 || tooLong.length > 0;
+  const held = wire.carried > 0 || badName.length > 0 || tooLong.length > 0;
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
@@ -850,6 +872,22 @@ export const inspectCall = async (
 
   if (to && isSystemContract(to)) {
     checks.push(...(await tokenOperationChecks(to, called, args, safe)));
+  }
+
+  // A function called on a wallet: no code there runs it. Only a built-in of
+  // the network, a token sent, does something at a wallet (audit of 21 Dec
+  // 2026, X-e6b386f494).
+  if (
+    to &&
+    hasFunction &&
+    !wire.unreadable &&
+    !Address.newFromBech32(to).isSmartContract() &&
+    !PROTOCOL_BUILTINS.has(called)
+  ) {
+    checks.push({
+      tone: 'warn',
+      text: `${to} is a wallet, not a contract: it has no code, so no function ${quoted(called)} runs there${egld > 0n ? `, and the ${formatUnits(egld, 18)} EGLD goes to that wallet` : ''}. Check with every board member who this pays.`
+    });
   }
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.

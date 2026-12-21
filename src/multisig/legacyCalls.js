@@ -487,7 +487,7 @@ export const isSystemContract = (address) =>
   /^00000000000000000001[0-9a-f]{40}ffff$/.test(parseAddress(address).toHex());
 
 /** An endpoint name as the contract exports it: a letter or _, then letters, digits and _. */
-const ENDPOINT = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
+export const ENDPOINT = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
 
 /**
  * A call on a contract, typically one the safe owns: setFee, pauseCreation and

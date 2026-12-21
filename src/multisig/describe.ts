@@ -14,7 +14,7 @@
 //      and hidden characters are said out loud, never smoothed over.
 
 import { Address } from '@multiversx/sdk-core';
-import { codeHashOf } from './legacyCalls';
+import { codeHashOf, ENDPOINT } from './legacyCalls';
 import { api, networkName } from './network';
 import { textOf } from './text';
 import { u64Of } from './u64';
@@ -80,6 +80,14 @@ export const visible = (text: string): string =>
     (char) =>
       `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`
   );
+
+/**
+ * Text a proposer chose, as visible() writes it, between double quotes, with
+ * every quote and backslash inside escaped: it cannot close the quotes and
+ * pass for the rest of the sentence (audit of 21 Dec 2026, F-af8e6d50ed).
+ */
+export const quoted = (text: string): string =>
+  `"${visible(text).replace(/["\\]/g, (char) => `\\${char}`)}"`;
 
 const decodeText = (bytes: Uint8Array) => textOf(bytes);
 
@@ -261,8 +269,16 @@ export const metadataChanges = (
     ([flag, words]) => `${to[flag] ? 'becomes' : 'stops being'} ${words}`
   );
 
-const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) =>
-  `${visible(decodeText(endpoint))}(${args.map(describeArgument).join(', ')})`;
+/**
+ * A function and its arguments, "setFee(100)". A name no contract can have is
+ * written between quotes: bare, a name with spaces, parentheses or dots could
+ * read as more of the sentence (audit of 21 Dec 2026, F-af8e6d50ed).
+ */
+const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) => {
+  const name = decodeText(endpoint);
+  const shown = !name || ENDPOINT.test(name) ? name : quoted(name);
+  return `${shown}(${args.map(describeArgument).join(', ')})`;
+};
 
 // --- calls -------------------------------------------------------------------
 
@@ -593,7 +609,10 @@ const describeOwnEndpoint = (
       // 1 Nov 2026, and the two ways of proposing it behave differently.
       if (args.length !== 2 || args[0].length !== 32) return null;
       const target = new Address(args[0]).toBech32();
-      const register = `register(${visible(decodeText(args[1]))})`;
+      // A name of words, dots and dashes as it is; anything else quoted, so
+      // it cannot add to the sentence (audit of 21 Dec 2026).
+      const username = decodeText(args[1]);
+      const register = `register(${/^[A-Za-z0-9_.\-]*$/.test(username) ? username : quoted(username)})`;
       const what =
         egld > 0n
           ? `send ${formatUnits(egld, 18)} EGLD out of this safe to ${target}, calling ${register} there`
@@ -728,6 +747,14 @@ const describeCall = async (
   const name = decodeText(endpoint);
   const alsoEgld =
     egld > 0n ? `, sending ${formatUnits(egld, 18)} EGLD with it` : '';
+
+  // A function name no contract can have comes from a proposer's own tool,
+  // never from mvxsafe's form. Bare and first, "claimRewards() on erd1<other>.
+  // Note: (" read as a call to another contract: the receiver and the EGLD are
+  // said first, and the name between quotes (audit of 21 Dec 2026, F-af8e6d50ed).
+  if (name && !ENDPOINT.test(name)) {
+    return `A call to ${to === safe ? `THIS SAFE (${to})` : to}${alsoEgld}, under a function name no contract can have: ${describeCallOf(endpoint, args)}. mvxsafe never proposes such a name. ${DO_NOT_SIGN}`;
+  }
 
   if (!name && args.length === 0) {
     return egld > 0n
