@@ -102,9 +102,12 @@ export const CancelVestingForm = ({
       setReadError('');
       setListing(true);
       // "Read the keys again" means now, not the minute-old list in the cache.
+      // The key chosen goes too: one past the first ones comes back not read,
+      // and nothing would read it (review of the merged fixes, 21 Dec 2026).
       if (fresh) {
         forget(safe);
         setOwn({});
+        setChosen(null);
       }
       try {
         // Each is shown when it comes: the facts do not wait for the keys.
@@ -204,8 +207,10 @@ export const CancelVestingForm = ({
 
   if (!pin) return null;
 
-  // The list, with the keys read on their own in place of those not read.
-  const shown: HeldCancelKey[] | null = keys
+  // The list, with the keys read on their own in place of those not read;
+  // while there is no list (still read, or failed), the keys read on their
+  // own, one named by its identifier among them.
+  const shown: HeldCancelKey[] = keys
     ? [
         ...keys.map((listed) =>
           own[listed.nonce] && (listed.notRead || listed.unread)
@@ -216,10 +221,10 @@ export const CancelVestingForm = ({
           (extra) => !keys.some((listed) => listed.nonce === extra.nonce)
         )
       ]
-    : null;
-  const notRead = (shown ?? []).filter((held) => held.notRead).length;
+    : Object.values(own);
+  const notRead = shown.filter((held) => held.notRead).length;
 
-  const key = shown?.find((candidate) => candidate.nonce === chosen) ?? null;
+  const key = shown.find((candidate) => candidate.nonce === chosen) ?? null;
   const problem =
     key && facts
       ? cancelProblem({
@@ -288,7 +293,7 @@ export const CancelVestingForm = ({
           of theirs.
         </p>
       )}
-      {shown && shown.length > 0 && (
+      {shown.length > 0 && (
         <ul className='mt-2 space-y-2'>
           {shown.map((held) => {
             const vesting = held.vesting;
