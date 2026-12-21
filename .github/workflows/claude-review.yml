@@ -29,10 +29,13 @@
 # then actions/checkout refused it, so no outside pull request could be reviewed; a rehearsal with a real fork
 # (PR #40) found it.
 #
-# Setup (once, by a repo admin): gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo foxsyai/mvxsafe
+# Setup (once, by a repo admin), in the environment "review", which only main may use (Settings > Environments >
+# review > Deployment branches and tags: Selected, main), never as repository secrets, which a workflow pushed on
+# any branch could read (X-f8441267db, audit of 21 Dec 2026):
+#   gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo foxsyai/mvxsafe
 # (the token from `claude setup-token`, billed to the Claude subscription), or ANTHROPIC_API_KEY (API billing).
 # Optional backup, used only when the main credential reaches no model: CLAUDE_CODE_OAUTH_TOKEN_BACKUP, from a
-# second account. The checks App: variable CHECKS_APP_CLIENT_ID (the App's client ID, public; create-github-app-token
+# second account. Then delete any repository secret of these names: the job reads both, the environment's first. The checks App: variable CHECKS_APP_CLIENT_ID (the App's client ID, public; create-github-app-token
 # v3 deprecates the App ID) and, in the environment "checks" (main only), secret CHECKS_APP_PRIVATE_KEY.
 name: claude-review
 
@@ -57,6 +60,10 @@ jobs:
   claude-review:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # The review tokens are secrets of the environment "review", which only main may use, as the App's key is of
+    # "checks": a workflow on another branch cannot read them (X-f8441267db). Under pull_request_target this job
+    # runs on main.
+    environment: review
     # Which run gave the verdict, for the status the report posts.
     outputs:
       by: ${{ steps.verdict.outputs.by }}
@@ -76,7 +83,7 @@ jobs:
           OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [[ -z "$KEY" && -z "$OAUTH" ]]; then
-            echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN (subscription billing) nor ANTHROPIC_API_KEY (API billing) is set as a repository secret, so the agent review cannot run. A repo admin sets one with: gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo ${{ github.repository }} (token from: claude setup-token)"
+            echo "::error::Neither CLAUDE_CODE_OAUTH_TOKEN (subscription billing) nor ANTHROPIC_API_KEY (API billing) is set in the environment review, so the agent review cannot run. A repo admin sets one with: gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo ${{ github.repository }} (token from: claude setup-token)"
             exit 1
           fi
 
@@ -136,15 +143,18 @@ jobs:
           # The names and the depth of the next step's clean-up: glob magic for any depth (a name, or a folder of
           # that name with all inside it), icase where the clean-up matches with -iname, the root alone for what
           # Bun and npm load. src/tests/reviewWorkflow.test.ts runs both steps and checks that they name the same
-          # files.
+          # files. At the root, where Claude Code, Bun and npm look for them, every name is also asked in any letter
+          # case, as the clean-up removes it there: on a maintainer's Mac .Claude/ or .Npmrc is what opens as .claude/
+          # or .npmrc (F-bf74f8137a, audit of 21 Dec 2026). The template .env.example is excepted only as written.
           steer=()
           for n in CLAUDE.md CLAUDE.local.md AGENTS.md; do steer+=(":(glob,icase)**/$n" ":(glob,icase)**/$n/**"); done
-          for n in .claude .claude-plugin .mcp.json; do steer+=(":(glob)**/$n" ":(glob)**/$n/**"); done
-          root=(bunfig.toml .bunfig.toml .npmrc .env .claude.json .ripgreprc)
+          for n in .claude .claude-plugin .mcp.json; do steer+=(":(glob)**/$n" ":(glob)**/$n/**" ":(icase)$n"); done
+          root=()
+          for n in bunfig.toml .bunfig.toml .npmrc .env .claude.json .ripgreprc; do root+=(":(icase)$n"); done
           # The .env.* files at the root but the template, asked on their own: an exclusion holds for every pathspec
           # beside it and for all inside a folder of that name, so next to the names above it hid
           # .env.example/CLAUDE.md and the like (CI-03, audit of 8 Dec 2026).
-          envs=(':(glob).env.*' ':(glob).env.*/**' ':(exclude).env.example')
+          envs=(':(glob,icase).env.*' ':(glob,icase).env.*/**' ':(exclude).env.example')
           names() { git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD -- "$@"; }
           changed=$(names .github scripts/ci "${steer[@]}" "${root[@]}")
           changed+=$'\n'$(names "${envs[@]}")
@@ -172,9 +182,10 @@ jobs:
           for f in CLAUDE.md AGENTS.md; do
             git show "HEAD^1:$f" > "$f" 2>/dev/null || rm -f "$f"
           done
-          for f in bunfig.toml .bunfig.toml .npmrc .env .env.*; do
-            [[ "$f" == .env.example ]] || rm -rf -- "$f"
-          done
+          # At the root in any letter case, as the hand check asks (F-bf74f8137a); .env.example only as written.
+          find . -mindepth 1 -maxdepth 1 \( -iname '.claude' -o -iname '.claude-plugin' -o -iname '.mcp.json' \
+            -o -iname 'bunfig.toml' -o -iname '.bunfig.toml' -o -iname '.npmrc' -o -iname '.env' -o -iname '.env.*' \) \
+            ! -name '.env.example' -exec rm -rf {} +
 
       # The verdict script sets the check colour, so it must not come from the pull request. From main, fail closed.
       - name: Verdict script from main
