@@ -14,6 +14,7 @@ import {
   formatUnits,
   metadataChanges,
   metadataOf,
+  plainOrQuoted,
   quoted,
   readTokenOperation,
   toBigInt,
@@ -670,7 +671,7 @@ export const selfCallChecks = (name: string, egld: bigint): Check[] => {
   return [
     {
       tone: 'bad',
-      text: `${name ? `A call on the safe itself: the safe calls its own ${visible(name)}, with its own authority${egld > 0n ? ', paying with its own EGLD' : ''}` : `A call on the safe itself that names no function${egld > 0n ? ', sending the safe its own EGLD' : ''}`}. mvxsafe never proposes it. Check it with every board member before signing.`
+      text: `${name ? `A call on the safe itself: the safe calls its own ${plainOrQuoted(name)}, with its own authority${egld > 0n ? ', paying with its own EGLD' : ''}` : `A call on the safe itself that names no function${egld > 0n ? ', sending the safe its own EGLD' : ''}`}. mvxsafe never proposes it. Check it with every board member before signing.`
     }
   ];
 };
@@ -797,7 +798,7 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
     : '';
   return {
     tone: 'bad',
-    text: `Its function name hides ${count} after "@". The network runs ${called} with them, as the sentence above says, not the name shown.${builtIn} mvxsafe never proposes such a name. Sign and Carry it out are held.`
+    text: `Its function name hides ${count} after "@". The network runs ${plainOrQuoted(textOf(wire.endpoint))} with them, as the sentence above says, not the name shown.${builtIn} mvxsafe never proposes such a name. Sign and Carry it out are held.`
   };
 };
 

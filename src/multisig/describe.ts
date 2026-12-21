@@ -89,6 +89,15 @@ export const visible = (text: string): string =>
 export const quoted = (text: string): string =>
   `"${visible(text).replace(/["\\]/g, (char) => `\\${char}`)}"`;
 
+/**
+ * A name a proposer chose, as a sentence or a red line shows it: bare when it
+ * is a plain name (letters, digits and "_", as a function's), quoted()
+ * otherwise, so spaces, commas or quotes in it cannot read as more of the
+ * sentence (review of the merged fixes, 21 Dec 2026).
+ */
+export const plainOrQuoted = (text: string): string =>
+  ENDPOINT.test(text) ? text : quoted(text);
+
 const decodeText = (bytes: Uint8Array) => textOf(bytes);
 
 // --- amounts -----------------------------------------------------------------
@@ -162,7 +171,7 @@ const tokenAmount = async (
   const shown = visible(identifier);
   const withNonce = nonce > 0n ? ` nonce ${nonce}` : '';
   if (!TOKEN_ID.test(identifier)) {
-    return `${groupDigits(amount)} base units of "${shown}"${withNonce}, which is not a valid token identifier`;
+    return `${groupDigits(amount)} base units of ${quoted(identifier)}${withNonce}, which is not a valid token identifier`;
   }
   const { decimals } = await readTokenMeta(identifier, nonce > 0n);
   if (decimals === null) {
@@ -523,7 +532,7 @@ const describeControlChanges = (
             ? TOKEN_FLAGS[flag][1]
             : ''
         : '';
-    return `${visible(flag)} ${visible(value)}${meaning ? ` (${meaning})` : ''}`;
+    return `${plainOrQuoted(flag)} ${plainOrQuoted(value)}${meaning ? ` (${meaning})` : ''}`;
   });
   const locks = last.get('canUpgrade') === 'false';
   return {
@@ -596,7 +605,7 @@ export const readTokenOperation = (
     case 'unSetSpecialRole': {
       if (!who || args.length < 3) return null;
       const roles = args.slice(2).map(decodeText);
-      const list = roles.map(visible).join(', ');
+      const list = roles.map(plainOrQuoted).join(', ');
       const plural = roles.length > 1 ? 's' : '';
       const given = name === 'setSpecialRole';
       return plain(

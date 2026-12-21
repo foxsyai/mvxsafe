@@ -18,6 +18,7 @@ import {
 } from './clock';
 import {
   formatUnits,
+  plainOrQuoted,
   quoted,
   readTokenMeta,
   TOKEN_ID,
@@ -897,7 +898,7 @@ export const keyLeavingChecks = async ({
     after = textOf(args[2 + count * 3]);
   } else return [];
   const cancelsOnMvxvest = receiver === pin.address && after === 'cancel';
-  const where = `to ${receiver}${after ? `, calling ${visible(after)} there,` : ''}`;
+  const where = `to ${receiver}${after ? `, calling ${plainOrQuoted(after)} there,` : ''}`;
   const checks: Check[] = [];
   // Each key said once, and at most KEYS_READ_LIMIT vestings read for a
   // card; a key past them is said without its vesting (X-2d2a9b8e2e).
