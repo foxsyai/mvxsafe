@@ -144,7 +144,10 @@ test('Sign waits for the checks of the card asked for', async () => {
   await act(async () => {
     release({ checks: [], perform: { simulate: true } });
   });
-  await waitFor(() => expect(asked('Sign').disabled).toBe(false));
+  // The checks make the card grow over the list below it, so the buttons wait
+  // a moment first (F-1ad714d4f8, audit of 21 Dec 2026).
+  await afterTheHold();
+  expect(asked('Sign').disabled).toBe(false);
 });
 
 test('the poison, far below the page, can be reached and discarded', async () => {

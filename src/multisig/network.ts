@@ -281,12 +281,20 @@ export const cached = async <T>(
   return promise;
 };
 
+// A token or a collection the API does not know (404), remembered like an
+// answer: the sentence of one action can name hundreds of them and each was
+// asked again on every read (F-a168150fbe, 21 Dec 2026). Nothing else: a
+// transaction not indexed yet or an account being created, is asked again.
+const MISSING_PATH = /^\/(tokens|collections)\/[^/?]+$/;
+const missing = new Map<string, { at: number; error: unknown }>();
+
 /** Drops everything cached, so a Refresh button really refetches. */
 export const clearCache = () => {
   generation++;
   clearedIn = generation;
   cache.clear();
   inflight.clear();
+  missing.clear();
 };
 
 /**
@@ -340,8 +348,24 @@ const getJson = async <T>(base: string, path: string): Promise<T> => {
  * the six slots while waiting for another, and six of those at once stop
  * every read in the app (a list of eight safes froze on 7 Oct 2026).
  */
-export const api = async <T>(path: string): Promise<T> =>
-  cached(`api:${path}`, () => getJson<T>(apiUrl, path));
+export const api = async <T>(path: string): Promise<T> => {
+  const known = missing.get(path);
+  if (known && monotonic() - known.at < CACHE_MS) throw known.error;
+  const startedIn = generation;
+  try {
+    return await cached(`api:${path}`, () => getJson<T>(apiUrl, path));
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 404 &&
+      MISSING_PATH.test(path) &&
+      startedIn >= clearedIn
+    ) {
+      missing.set(path, { at: monotonic(), error });
+    }
+    throw error;
+  }
+};
 
 /**
  * The same GET, asked again rather than answered from the cache, and still
@@ -350,6 +374,7 @@ export const api = async <T>(path: string): Promise<T> =>
  */
 export const apiFresh = <T>(path: string): Promise<T> => {
   cache.delete(`api:${path}`);
+  missing.delete(path);
   return api<T>(path);
 };
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConnectButton } from 'components/ConnectButton';
 import { Info, Tip } from 'components/Info';
@@ -35,15 +35,25 @@ export const Create = () => {
   const [problem, setProblem] = useState('');
 
   // The person creating it is usually on the board, so they start in the first
-  // row. Only an empty row is filled, never one the visitor typed in.
+  // row. Only an empty row is filled, never one the visitor typed in. The row
+  // belongs to the session that filled it: a sign-in that is refused, ended
+  // or replaced takes its address back out, unless the visitor has changed
+  // the row since. A wallet's address is in the store before its sign-in is
+  // proven and a refused one stayed on the board of the safe (X-35d9f41975,
+  // 21 Dec 2026).
+  const filled = useRef('');
   useEffect(() => {
-    if (isLoggedIn && account.address) {
-      setRows((current) =>
-        current.includes(account.address) || current[0]
-          ? current
-          : [account.address, ...current.slice(1)]
-      );
-    }
+    const who = isLoggedIn ? account.address : '';
+    const before = filled.current;
+    if (before === who) return;
+    setRows((current) => {
+      let next = current;
+      if (before && next[0] === before) next = ['', ...next.slice(1)];
+      const fill = Boolean(who) && !next.includes(who) && !next[0];
+      // Set the same way however often React runs this.
+      filled.current = fill ? who : '';
+      return fill ? [who, ...next.slice(1)] : next;
+    });
   }, [isLoggedIn, account.address]);
 
   const check = checkBoard(rows, quorum, isLoggedIn ? account.address : '');

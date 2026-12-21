@@ -16,7 +16,14 @@ import {
   noteNetworkTime,
   nowSeconds
 } from './clock';
-import { formatUnits, readTokenMeta, visible } from './describe';
+import {
+  formatUnits,
+  plainOrQuoted,
+  quoted,
+  readTokenMeta,
+  TOKEN_ID,
+  visible
+} from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
 import { textOf } from './text';
@@ -99,12 +106,23 @@ export interface VestingInspection {
 
 const when = utcMinute;
 
+// The token as visible() writes it: a proposer chooses its bytes and a
+// right-to-left override in it would reorder a line mvxsafe writes (audit of
+// 21 Dec 2026, X-22fbcc9765).
 const amountIn = (raw: bigint, token: string, decimals: number | null) =>
   decimals === null
-    ? `${raw.toString()} base units of ${token}`
-    : `${formatUnits(raw, decimals)} ${token}`;
+    ? `${raw.toString()} base units of ${visible(token)}`
+    : `${formatUnits(raw, decimals)} ${visible(token)}`;
 
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
+
+/**
+ * The most mvxvest keys one card reads. mvxsafe proposes one key at a time
+ * and an action has room for hundreds: each read goes through the one paced
+ * queue the page shares and the page waits for its checks (audit of 21 Dec
+ * 2026, X-2d047bf3fb, X-590f45ce28 and X-2d2a9b8e2e).
+ */
+const KEYS_READ_LIMIT = 10;
 
 /**
  * What vests at creation, counted: "3 tranches", "1 tranche and 1 cliff
@@ -360,8 +378,11 @@ export const inspectVesting = async (
   const token = tokens[0] ?? '';
   const paidToken = token ? (sums.get(token) ?? 0n) : 0n;
   const paidEgld = sums.get(EGLD_IN_TRANSFERS) ?? 0n;
+  // Only a valid token identifier: any other is a shape mvxsafe never
+  // proposes, said in red, never in a green line (X-22fbcc9765).
   const fungible =
     tokens.length === 1 &&
+    TOKEN_ID.test(token) &&
     !token.match(/-[0-9a-f]{6}-[0-9a-f]+$/) &&
     token !== 'EGLD';
   const usual =
@@ -636,6 +657,9 @@ const inspectCancel = async (
         )
       );
   const seen = new Set<string>();
+  // Past KEYS_READ_LIMIT, a key is counted, not read: said below and held.
+  let readKeys = 0;
+  let unread = 0;
   for (const key of call.keys as Payment[]) {
     const identifier = keyIdentifier(key.token, key.nonce);
     if (seen.has(identifier)) continue;
@@ -650,6 +674,12 @@ const inspectCancel = async (
       read.push({ identifier, vesting: null, decimals: null, lines });
       continue;
     }
+    if (readKeys >= KEYS_READ_LIMIT) {
+      unread++;
+      need += cancelGasNeed(1);
+      continue;
+    }
+    readKeys++;
     if (key.amount !== 1n)
       lines.push(
         bad(
@@ -731,6 +761,13 @@ const inspectCancel = async (
     }
   }
 
+  if (unread > 0)
+    checks.push(
+      bad(
+        `It sends ${seen.size} different keys, where mvxsafe proposes one at a time; a card reads at most ${KEYS_READ_LIMIT} of mvxvest's cancel keys. The other ${unread} were not read: whether the safe holds them and what cancelling them pays back is not shown. Do not sign it. Sign and Carry it out are held.`
+      )
+    );
+
   const running = read.filter(
     ({ vesting }) => vesting && vesting.cancelledAt === 0
   );
@@ -764,12 +801,13 @@ const inspectCancel = async (
       const outcome = cancelOutcome({ ...vesting, vested });
       checks.push(
         ok(
-          `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, "${visible(vesting.label)}"` : ''}. Cancelled as of ${when(now)} when this card was worked out: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
+          `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, ${quoted(vesting.label)}` : ''}. Cancelled as of ${when(now)} when this card was worked out: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
         )
       );
     }
     if (running.length > 0) checks.push(...clock.checks);
-    const held = read.some(({ miscounted }) => miscounted) || unsure;
+    const held =
+      read.some(({ miscounted }) => miscounted) || unsure || unread > 0;
     return {
       checks,
       details: {
@@ -860,16 +898,26 @@ export const keyLeavingChecks = async ({
     after = textOf(args[2 + count * 3]);
   } else return [];
   const cancelsOnMvxvest = receiver === pin.address && after === 'cancel';
-  const where = `to ${receiver}${after ? `, calling ${visible(after)} there,` : ''}`;
+  const where = `to ${receiver}${after ? `, calling ${plainOrQuoted(after)} there,` : ''}`;
   const checks: Check[] = [];
+  // Each key said once and at most KEYS_READ_LIMIT vestings read for a
+  // card; a key past them is said without its vesting (X-2d2a9b8e2e).
+  const said = new Set<string>();
+  let reads = 0;
   for (const key of sent) {
-    const identifier = visible(keyIdentifier(key.token, key.nonce));
+    const raw = keyIdentifier(key.token, key.nonce);
+    if (said.has(raw)) continue;
+    said.add(raw);
+    const identifier = visible(raw);
     if (key.token === pin.cancelKey && !cancelsOnMvxvest) {
       let vesting: VestingState | null = null;
-      try {
-        vesting = await readVestingOfCancelKey(pin, Number(key.nonce));
-      } catch {
-        // Said without the vesting.
+      if (reads < KEYS_READ_LIMIT) {
+        reads++;
+        try {
+          vesting = await readVestingOfCancelKey(pin, Number(key.nonce));
+        } catch {
+          // Said without the vesting.
+        }
       }
       const { decimals } = vesting
         ? await readTokenMeta(vesting.token, false)

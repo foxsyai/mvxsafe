@@ -29,6 +29,7 @@ import {
   Transaction,
   TransactionComputer
 } from '@multiversx/sdk-core';
+import { shownReason } from './shownReason.js';
 
 /** What a guarded transaction costs on top: erd_extra_gas_limit_guarded_tx. */
 export const GUARDIAN_GAS = 50000n;
@@ -245,6 +246,14 @@ const reasonOf = (error) =>
     .trim();
 
 /**
+ * The reason as a person is shown it before signing: the same cleaning as a
+ * toast's (shownReason). What kind of failure it is reads the words whole
+ * (review of the merged fixes, 21 Dec 2026).
+ */
+const shownReasonOf = (error) =>
+  shownReason(reasonOf(error)) ?? 'no reason given';
+
+/**
  * True when the network answered and refused, as opposed to not answering.
  * sdk-core throws ErrEstimateTransactionCost with the contract's own message
  * for the first kind; an HTTP 4xx is a refusal too, while no answer, a 429 or
@@ -303,11 +312,11 @@ export const settleGas = async (
     } catch (error) {
       throw isRefusal(error) && !isNonceComplaint(error)
         ? new GasError(
-            `The network refused it when trying it in advance: ${reasonOf(error)}. Nothing was sent.`,
+            `The network refused it when trying it in advance: ${shownReasonOf(error)}. Nothing was sent.`,
             true
           )
         : new GasError(
-            `The network could not try it in advance (${reasonOf(error)}), so nothing was sent. Try again in a moment.`,
+            `The network could not try it in advance (${shownReasonOf(error)}), so nothing was sent. Try again in a moment.`,
             false
           );
     }

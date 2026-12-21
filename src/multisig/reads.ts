@@ -152,6 +152,14 @@ export interface HistoryEntry {
   status: string;
   /** For a carry-out the network calls failed: which kind (FIN-TXB-08). */
   failedAs?: FailedPerform;
+  /** A failed carry-out past the lookups of one read: what it did is not known. */
+  notLookedUp?: boolean;
+}
+
+/** Who holds a role on the safe, for the order of the History's lookups. */
+export interface HistoryRoles {
+  boardMembers?: string[];
+  proposers?: string[];
 }
 
 /** At most this many failed carry-outs are looked up per read of the History. */
@@ -363,6 +371,12 @@ export const readMultisigState = async (address: string) => {
 export interface SafeCard {
   address: string;
   tokens: TokenBalance[];
+  /**
+   * Tokens past the limit of the read, null when the API did not say how
+   * many: the list says so, as the safe's page does (X-7cda0ba60d, 21 Dec
+   * 2026). Absent on cards cached by an older version of the page.
+   */
+  tokensNotRead?: number | null;
   egld: number;
   /** Null when the address is not a multisig we can read. */
   quorum: number | null;
@@ -420,6 +434,7 @@ export const readCard = async (
   const card: SafeCard = {
     address,
     tokens: balances.tokens,
+    tokensNotRead: balances.tokensNotRead,
     egld: balances.egld,
     quorum,
     worthUsd: worthOf(balances.egld, balances.tokens, egldPrice),
@@ -723,6 +738,55 @@ const listIds = (actions: PendingAction[]) => {
 /** How many actions a check names one by one before it counts the rest. */
 const NAMED_AT_MOST = 12;
 
+/** The quorum a pending ChangeQuorum proposes or null for any other action. */
+const proposedQuorum = (action: PendingAction): number | null => {
+  if (action.name !== 'ChangeQuorum') return null;
+  const field = action.data?.fields?.[0];
+  const next = Number(field?.toString?.() ?? field ?? NaN);
+  return Number.isInteger(next) && next >= 1 ? next : null;
+};
+
+/**
+ * The other pending AddBoardMember actions that would bring back a former
+ * member's signature on `target`, one per member, leaving out the actions in
+ * `skip` and the members in `counted`. A card works out its own effect; these
+ * are what the other pending seat changes add to it (X-0472b78b9b, 21 Dec
+ * 2026).
+ */
+const seatsReviving = (
+  target: PendingAction,
+  among: PendingAction[],
+  board: string[],
+  skip: number[],
+  counted: string[] = []
+) => {
+  const members = new Set(counted);
+  const seats: PendingAction[] = [];
+  for (const other of among) {
+    const who = other.subject;
+    if (
+      other.name !== 'AddBoardMember' ||
+      !who ||
+      other.actionId === target.actionId ||
+      skip.includes(other.actionId) ||
+      board.includes(who) ||
+      members.has(who) ||
+      !target.formerSigners.includes(who)
+    ) {
+      continue;
+    }
+    members.add(who);
+    seats.push(other);
+  }
+  return seats;
+};
+
+/** "#2 (a seat for erd1...)", for a line that names the actions involved. */
+const seatNames = (seats: PendingAction[]) =>
+  seats
+    .map((seat) => `#${seat.actionId} (a seat for ${seat.subject})`)
+    .join(', ');
+
 /**
  * The contract counts a pending action's signatures against the quorum of the
  * moment. So lowering the quorum carries every pending action that already has
@@ -732,7 +796,7 @@ const NAMED_AT_MOST = 12;
  */
 export const quorumLines = (
   entry: PendingAction,
-  state: { quorum: number | null },
+  state: { quorum: number | null; boardMembers?: string[] },
   among: PendingAction[],
   olderUnread: number
 ): Check[] => {
@@ -765,6 +829,41 @@ export const quorumLines = (
       text:
         `Lowering the signatures needed from ${quorum} to ${next} makes pending actions ready that are not ready today: ${named.join(', ')}${more}. ` +
         `Once this is carried out, any board member or proposer can carry ${them} out at once, with no new signature. Read ${ready.length > 1 ? 'each of them' : 'it'} before signing this.`
+    });
+  }
+  // With the other pending seat changes carried out too, signatures of former
+  // members count again (X-0472b78b9b).
+  const board = state.boardMembers ?? [];
+  const together = among.flatMap((other) => {
+    if (
+      other.actionId === entry.actionId ||
+      other.quorumReached ||
+      other.signerCount >= next
+    ) {
+      return [];
+    }
+    const seats = seatsReviving(other, among, board, [entry.actionId]);
+    return seats.length > 0 && other.signerCount + seats.length >= next
+      ? [{ other, seats }]
+      : [];
+  });
+  if (together.length > 0) {
+    const named = together
+      .slice(0, NAMED_AT_MOST)
+      .map(
+        ({ other, seats }) =>
+          `#${other.actionId} then has ${other.signerCount + seats.length} of ${next} signatures with ${seatNames(seats)}`
+      );
+    const more =
+      together.length > NAMED_AT_MOST
+        ? ` and ${together.length - NAMED_AT_MOST} more`
+        : '';
+    lines.push({
+      tone: 'bad',
+      aboutSeats: true,
+      text:
+        `Together with the seats other pending actions give former board members, lowering the signatures needed to ${next} makes pending actions ready: ${named.join('; ')}${more}. ` +
+        'Once all of them are carried out, any board member or proposer can carry those out at once, with no new signature. Read each of them before signing this.'
     });
   }
   // Signatures on an action nobody has read cannot be counted here.
@@ -826,13 +925,51 @@ const withSeatChecks = (
         const ready = revived.filter(
           (other) => !other.quorumReached && other.signerCount + 1 >= quorum
         );
+        // With the other pending seat and quorum changes carried out too: the
+        // lowest quorum proposed and the signatures other seats bring back
+        // (X-0472b78b9b).
+        let lowering: PendingAction | null = null;
+        let lowest = quorum;
+        for (const other of others) {
+          const proposed = proposedQuorum(other);
+          if (proposed !== null && proposed < lowest) {
+            lowering = other;
+            lowest = proposed;
+          }
+        }
+        const together = revived.flatMap((other) => {
+          if (other.quorumReached || ready.includes(other)) return [];
+          const seats = seatsReviving(
+            other,
+            among,
+            state.boardMembers,
+            [entry.actionId],
+            [who]
+          );
+          const count = other.signerCount + 1 + seats.length;
+          return count >= lowest && (seats.length > 0 || lowering)
+            ? [{ other, seats, count }]
+            : [];
+        });
+        const also = together.map(({ other, seats, count }) => {
+          const helpers = [
+            ...(lowering && count < quorum
+              ? [`#${lowering.actionId} (${lowest} signatures needed)`]
+              : []),
+            ...(seats.length > 0 ? [seatNames(seats)] : [])
+          ];
+          return `#${other.actionId}, with ${helpers.join(' and ')}, then has ${count} signatures`;
+        });
         check = {
-          tone: ready.length > 0 ? 'bad' : 'warn',
+          tone: ready.length > 0 || together.length > 0 ? 'bad' : 'warn',
           text:
             `${who} signed ${listIds(revived)} before leaving the board. ` +
             `${revived.length > 1 ? 'Those signatures count' : 'That signature counts'} again once this is carried out: ${tally}.` +
             (ready.length > 0
               ? ` ${listIds(ready)} could then be carried out at once.`
+              : '') +
+            (together.length > 0
+              ? ` Together with other pending actions: ${also.join('; ')}, so ${listIds(together.map(({ other }) => other))} could then be carried out at once, with no new signature.`
               : '')
         };
       }
@@ -1185,11 +1322,24 @@ export const readActionByNumber = async (
     (pending) => bulkFacts(pending, state as any),
     () => null
   );
+  // Without the full list, every number that is neither a card the page holds
+  // nor known to be finished was not read: the page's own count can be 0 for a
+  // list it never had or one it read whole but shows in part (F-d915e3eb40).
+  let unread = olderUnread;
+  if (!bulk) {
+    const seen = new Set([actionId, ...known.map((other) => other.actionId)]);
+    const done = finished.get(address) ?? new Set<number>();
+    let notSeen = 0;
+    for (let id = 1; id <= last; id++) {
+      if (!seen.has(id) && !done.has(id)) notSeen++;
+    }
+    unread = Math.max(olderUnread, notSeen);
+  }
   const [checked] = withSeatChecks(
     [card],
     state,
     bulk ?? mergedCards(known, [card]),
-    bulk ? 0 : olderUnread
+    bulk ? 0 : unread
   );
   return { status: 'card', card: checked };
 };
@@ -1212,8 +1362,34 @@ export const formatAmount = (
 export const shortAddress = (address: string, lead = 8, tail = 6) =>
   !address ? '' : `${address.slice(0, lead)}...${address.slice(-tail)}`;
 
-/** The last transactions the safe took part in, newest first. */
-export const readHistory = async (address: string): Promise<HistoryEntry[]> => {
+/** What an endpoint's name can be: anything else a sender wrote is not shown. */
+const ENDPOINT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
+
+/**
+ * The name the History shows for a transaction's function. Any sender chooses
+ * the words at the start of its data and the API passes them on, so a
+ * stranger could write a sentence of their own in the safe's History
+ * (X-4d5050a27e, 21 Dec 2026).
+ */
+const functionNameOf = (name: unknown) => {
+  if (name === undefined || name === null || name === '') return 'transfer';
+  return typeof name === 'string' && ENDPOINT_NAME.test(name)
+    ? name
+    : 'a call with an invalid function name';
+};
+
+/**
+ * The last transactions the safe took part in, newest first. `roles`, when
+ * given, puts the failed carry-outs of the board and the proposers first in
+ * line for the lookups: anyone can send a performAction that fails and eight
+ * of a stranger's used up the lookups ahead of a real one that paid
+ * (F-551b86abaa, 21 Dec 2026). It is awaited only when there are more failed
+ * carry-outs than lookups.
+ */
+export const readHistory = async (
+  address: string,
+  roles?: Promise<HistoryRoles | null> | HistoryRoles | null
+): Promise<HistoryEntry[]> => {
   // A refused read throws, so the page keeps the history it had instead of
   // saying "No transactions found".
   const transactions = await api<any[]>(
@@ -1224,27 +1400,38 @@ export const readHistory = async (address: string): Promise<HistoryEntry[]> => {
     txHash: transaction.txHash,
     timestamp: Number(transaction.timestamp ?? 0),
     sender: transaction.sender ?? '',
-    functionName: transaction.function ?? 'transfer',
+    functionName: functionNameOf(transaction.function),
     status: transaction.status ?? ''
   }));
   // A failed carry-out may still have paid: its record says which kind it was
   // (FIN-TXB-07, FIN-TXB-08). Read through the cache; one that cannot be read
-  // is still shown as failed.
+  // is still shown as failed and one past the lookups says it was not looked
+  // up.
+  let failed = entries.filter(
+    ({ functionName, status }) =>
+      functionName === 'performAction' && status === 'fail'
+  );
+  if (failed.length > FAILED_LOOKUPS && roles) {
+    const known = await Promise.resolve(roles).catch(() => null);
+    const withRole = new Set([
+      ...(known?.boardMembers ?? []),
+      ...(known?.proposers ?? [])
+    ]);
+    failed = [
+      ...failed.filter(({ sender }) => withRole.has(sender)),
+      ...failed.filter(({ sender }) => !withRole.has(sender))
+    ];
+  }
+  for (const entry of failed.slice(FAILED_LOOKUPS)) entry.notLookedUp = true;
   await Promise.all(
-    entries
-      .filter(
-        ({ functionName, status }) =>
-          functionName === 'performAction' && status === 'fail'
-      )
-      .slice(0, FAILED_LOOKUPS)
-      .map(async (entry) => {
-        const { ready, kind } = await readFailedPerform(
-          entry.txHash,
-          address,
-          api
-        );
-        if (ready && kind) entry.failedAs = kind;
-      })
+    failed.slice(0, FAILED_LOOKUPS).map(async (entry) => {
+      const { ready, kind } = await readFailedPerform(
+        entry.txHash,
+        address,
+        api
+      );
+      if (ready && kind) entry.failedAs = kind;
+    })
   );
   return entries;
 };

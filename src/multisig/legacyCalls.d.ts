@@ -129,6 +129,8 @@ export declare const buildDeploySource: (
 ) => Promise<Transaction>;
 
 export declare const PROTOCOL_BUILTINS: Set<string>;
+/** An endpoint name as a contract exports it: a letter or _, then letters, digits and _. */
+export declare const ENDPOINT: RegExp;
 export declare const MAX_ARGUMENT_BYTES: number;
 export declare const builtInRefusal: (name: string) => string;
 export declare const isSystemContract: (address: string) => boolean;
