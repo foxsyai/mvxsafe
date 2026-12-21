@@ -130,6 +130,11 @@ const OWN_KEY = 'mvxsafe.ownLabels';
 // names stored before were the visitor's own, then removed.
 const OLD_IMPORTED_KEY = 'mvxsafe.importedLabels';
 let ownParsed: { raw: string; set: Set<string> } | null = null;
+// The set worked out before one was stored, with the names and the old list
+// it came from: one the browser will not store is not worked out and written
+// again on every lookup (re-review of the merged fixes, 21 Dec 2026).
+type Seed = { names: string | null; old: string | null; set: Set<string> };
+let seed: Seed | null = null;
 
 const addressesIn = (raw: string | null): Set<string> => {
   try {
@@ -171,16 +176,20 @@ const ownSet = (): Set<string> => {
     return new Set();
   }
   if (raw === null) {
+    let names: string | null = null;
     let old: string | null = null;
     try {
+      names = window.localStorage.getItem(STORAGE_KEY);
       old = window.localStorage.getItem(OLD_IMPORTED_KEY);
     } catch {
       // Read as no old list.
     }
+    if (seed && seed.names === names && seed.old === old) return seed.set;
     const imported = addressesIn(old);
     const seeded = new Set(
       Object.keys(lookup()).filter((address) => !imported.has(address))
     );
+    seed = { names, old, set: seeded };
     if (writeOwn(seeded)) {
       try {
         window.localStorage.removeItem(OLD_IMPORTED_KEY);
@@ -299,9 +308,13 @@ export const setLabel = (address: string, label: string): string => {
     labels[address] = shown;
   } else delete labels[address];
   write(labels);
-  // Saved by the visitor: the name is theirs now, wherever it came from. A
-  // write refused here leaves it marked imported, the safe side.
-  if (shown ? !own.has(address) : own.has(address)) {
+  // Saved by the visitor: the name is theirs now, wherever it came from, once
+  // it is stored: a name refused leaves the one before marked as it was. A
+  // write of the list refused leaves it marked imported, the safe side.
+  if (
+    getLabel(address) === shown &&
+    (shown ? !own.has(address) : own.has(address))
+  ) {
     if (shown) own.add(address);
     else own.delete(address);
     writeOwn(own);
@@ -329,12 +342,22 @@ export const setLabel = (address: string, label: string): string => {
 export const mergeLabels = (
   incoming: unknown,
   alsoTaken: string[] = []
-): { added: number; marked: number } => {
+): { added: number; marked: number; notStored?: number } => {
   const fresh = clean(incoming);
-  const stored = storedOwnSet();
-  if (!stored) return { added: 0, marked: 0 };
-  const own = new Set(stored);
   const labels = read();
+  // Without a stored own list no name is stored, and the import says so
+  // (re-review of the merged fixes, 21 Dec 2026).
+  const notStored = Object.keys(fresh).filter(
+    (address) => !Object.prototype.hasOwnProperty.call(labels, address)
+  ).length;
+  const refused = () => ({
+    added: 0,
+    marked: 0,
+    ...(notStored ? { notStored } : {})
+  });
+  const stored = storedOwnSet();
+  if (!stored) return refused();
+  const own = new Set(stored);
   const taken = new Set([...Object.values(labels), ...alsoTaken].map(nameKey));
   const nextAttempt = new Map<string, number>();
   let added = 0;
@@ -350,9 +373,7 @@ export const mergeLabels = (
   }
   // An address the visitor once named, whose name is gone, is not theirs to
   // name any more: taken off first, or nothing is stored.
-  if (own.size !== stored.size && !writeOwn(own)) {
-    return { added: 0, marked: 0 };
-  }
+  if (own.size !== stored.size && !writeOwn(own)) return refused();
   write(labels);
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
   return { added, marked };

@@ -151,6 +151,7 @@ export const importSafes = (
   renamed?: number;
   named?: number;
   namesMarked?: number;
+  namesNotStored?: number;
 } => {
   if (text.length > MAX_IMPORT_SIZE) {
     throw new Error('That file is too large to be a list of safes.');
@@ -204,6 +205,7 @@ export const importSafes = (
     skipped,
     ...(renamed > 0 ? { renamed } : {}),
     ...(names.added > 0 ? { named: names.added } : {}),
-    ...(names.marked > 0 ? { namesMarked: names.marked } : {})
+    ...(names.marked > 0 ? { namesMarked: names.marked } : {}),
+    ...(names.notStored ? { namesNotStored: names.notStored } : {})
   };
 };
