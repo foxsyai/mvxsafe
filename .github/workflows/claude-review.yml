@@ -136,15 +136,18 @@ jobs:
           # The names and the depth of the next step's clean-up: glob magic for any depth (a name, or a folder of
           # that name with all inside it), icase where the clean-up matches with -iname, the root alone for what
           # Bun and npm load. src/tests/reviewWorkflow.test.ts runs both steps and checks that they name the same
-          # files.
+          # files. At the root, where Claude Code, Bun and npm look for them, every name is also asked in any letter
+          # case, as the clean-up removes it there: on a maintainer's Mac .Claude/ or .Npmrc is what opens as .claude/
+          # or .npmrc (F-bf74f8137a, audit of 21 Dec 2026). The template .env.example is excepted only as written.
           steer=()
           for n in CLAUDE.md CLAUDE.local.md AGENTS.md; do steer+=(":(glob,icase)**/$n" ":(glob,icase)**/$n/**"); done
-          for n in .claude .claude-plugin .mcp.json; do steer+=(":(glob)**/$n" ":(glob)**/$n/**"); done
-          root=(bunfig.toml .bunfig.toml .npmrc .env .claude.json .ripgreprc)
+          for n in .claude .claude-plugin .mcp.json; do steer+=(":(glob)**/$n" ":(glob)**/$n/**" ":(icase)$n"); done
+          root=()
+          for n in bunfig.toml .bunfig.toml .npmrc .env .claude.json .ripgreprc; do root+=(":(icase)$n"); done
           # The .env.* files at the root but the template, asked on their own: an exclusion holds for every pathspec
           # beside it and for all inside a folder of that name, so next to the names above it hid
           # .env.example/CLAUDE.md and the like (CI-03, audit of 8 Dec 2026).
-          envs=(':(glob).env.*' ':(glob).env.*/**' ':(exclude).env.example')
+          envs=(':(glob,icase).env.*' ':(glob,icase).env.*/**' ':(exclude).env.example')
           names() { git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD -- "$@"; }
           changed=$(names .github scripts/ci "${steer[@]}" "${root[@]}")
           changed+=$'\n'$(names "${envs[@]}")
@@ -172,9 +175,10 @@ jobs:
           for f in CLAUDE.md AGENTS.md; do
             git show "HEAD^1:$f" > "$f" 2>/dev/null || rm -f "$f"
           done
-          for f in bunfig.toml .bunfig.toml .npmrc .env .env.*; do
-            [[ "$f" == .env.example ]] || rm -rf -- "$f"
-          done
+          # At the root in any letter case, as the hand check asks (F-bf74f8137a); .env.example only as written.
+          find . -mindepth 1 -maxdepth 1 \( -iname '.claude' -o -iname '.claude-plugin' -o -iname '.mcp.json' \
+            -o -iname 'bunfig.toml' -o -iname '.bunfig.toml' -o -iname '.npmrc' -o -iname '.env' -o -iname '.env.*' \) \
+            ! -name '.env.example' -exec rm -rf {} +
 
       # The verdict script sets the check colour, so it must not come from the pull request. From main, fail closed.
       - name: Verdict script from main
