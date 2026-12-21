@@ -363,6 +363,12 @@ export const readMultisigState = async (address: string) => {
 export interface SafeCard {
   address: string;
   tokens: TokenBalance[];
+  /**
+   * Tokens past the limit of the read, null when the API did not say how
+   * many: the list says so, as the safe's page does (X-7cda0ba60d, 21 Dec
+   * 2026). Absent on cards cached by an older version of the page.
+   */
+  tokensNotRead?: number | null;
   egld: number;
   /** Null when the address is not a multisig we can read. */
   quorum: number | null;
@@ -420,6 +426,7 @@ export const readCard = async (
   const card: SafeCard = {
     address,
     tokens: balances.tokens,
+    tokensNotRead: balances.tokensNotRead,
     egld: balances.egld,
     quorum,
     worthUsd: worthOf(balances.egld, balances.tokens, egldPrice),

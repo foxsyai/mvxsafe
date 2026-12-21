@@ -12,7 +12,8 @@ import {
   IDENTITY_LINE,
   readCard,
   readUserRole,
-  SafeCard
+  SafeCard,
+  tokensNotReadLine
 } from 'multisig/reads';
 import {
   addSafe,
@@ -51,6 +52,10 @@ const cachedBalances = (card: any): SafeCard | null => {
     quorum: quorum(card.quorum),
     boardSize: quorum(card.boardSize),
     worthUsd: finite(card.worthUsd) ? card.worthUsd : 0,
+    // Kept with the tokens it speaks of (X-7cda0ba60d).
+    ...(card.tokensNotRead === null || finite(card.tokensNotRead)
+      ? { tokensNotRead: card.tokensNotRead }
+      : {}),
     // What runs at the address, and who owns it, belong to the numbers read
     // with them: without them a contract running other code, or one a wallet
     // can replace alone, showed as a safe in good standing until the next
@@ -546,6 +551,17 @@ export const Safes = () => {
                   </dd>
                 </div>
               </dl>
+
+              {/* The token read stopped at its limit: a token past it, maybe
+                  the one this card would lead with, is not on it
+                  (X-7cda0ba60d, 21 Dec 2026). */}
+              {card &&
+                card.tokensNotRead !== undefined &&
+                card.tokensNotRead !== 0 && (
+                  <p className='mt-3 text-xs text-[#FBBF24]'>
+                    {tokensNotReadLine(card.tokens.length, card.tokensNotRead)}
+                  </p>
+                )}
 
               {/* The same line as the safe's own page, before anyone funds it. */}
               {card?.identity === 'other' && (
