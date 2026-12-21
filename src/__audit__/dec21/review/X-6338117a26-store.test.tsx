@@ -81,10 +81,11 @@ test("a name equal to the name of a safe in the same file is marked \"(imported)
 
 test('the header says "imported" beside an imported name', async () => {
   importSafes(fileWith([], { [STRANGER]: 'Operations' }));
-  let text = '';
+  let line: HTMLElement | undefined;
   await act(async () => {
-    text = render(<AccountName address={STRANGER} />).container.textContent!;
+    line = render(<AccountName address={STRANGER} />).container;
   });
+  const text = line?.textContent ?? '';
   expect(text).toContain('Operations');
   expect(text).toContain('imported');
 });
