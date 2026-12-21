@@ -16,8 +16,10 @@ import {
   metadataOf,
   quoted,
   readTokenOperation,
+  TOKEN_READS_LIMIT,
   toBigInt,
   tokenInCall,
+  unreadTokensOf,
   visible
 } from './describe';
 import {
@@ -995,6 +997,18 @@ export const inspectCall = async (
 
   if (to && !wire.unreadable)
     checks.push(...walletCallChecks(to, called, args, egld));
+
+  // The sentence reads the decimals of the first tokens only: a decimal not
+  // read can change the amount a signer reads (audit of 21 Dec 2026,
+  // F-a168150fbe).
+  const unreadTokens = to === safe ? unreadTokensOf(called, args) : 0;
+  if (unreadTokens > 0) {
+    checks.push({
+      tone: 'warn',
+      text: `It sends more than ${TOKEN_READS_LIMIT} tokens: the decimals of the last ${unreadTokens} were not read, so the sentence gives their amounts in base units. mvxsafe never proposes that many. Sign and Carry it out are held.`
+    });
+    held = true;
+  }
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.
   if (

@@ -171,6 +171,40 @@ const tokenAmount = async (
   return `${formatUnits(amount, decimals)} ${shown}${withNonce}`;
 };
 
+/**
+ * The most tokens one sentence reads the decimals of. An action has room for
+ * hundreds of identifiers, and each read goes through the one paced queue the
+ * pending list waits on (audit of 21 Dec 2026, F-a168150fbe). mvxsafe never
+ * proposes more than two in one transfer.
+ */
+export const TOKEN_READS_LIMIT = 10;
+
+/** A token named past TOKEN_READS_LIMIT: its amount in base units, with no read. */
+const tokenAmountUnread = (
+  identifierBytes: Uint8Array,
+  amount: bigint,
+  nonce = 0n
+) => {
+  const identifier = decodeText(identifierBytes);
+  const withNonce = nonce > 0n ? ` nonce ${nonce}` : '';
+  return TOKEN_ID.test(identifier)
+    ? `${groupDigits(amount)} base units of ${visible(identifier)}${withNonce}`
+    : `${groupDigits(amount)} base units of ${quoted(identifier)}${withNonce}, which is not a valid token identifier`;
+};
+
+/**
+ * How many tokens of a MultiESDTNFTTransfer the safe runs on itself are past
+ * TOKEN_READS_LIMIT, so that their decimals are not read: 0 for any other
+ * call, or one whose tokens cannot be read out of it.
+ */
+export const unreadTokensOf = (name: string, args: Uint8Array[]): number => {
+  if (name !== 'MultiESDTNFTTransfer' || args.length < 2) return 0;
+  const count = Number(u64Of(args[1]));
+  if (!Number.isInteger(count) || count < 1 || args.length < 2 + count * 3)
+    return 0;
+  return Math.max(0, count - TOKEN_READS_LIMIT);
+};
+
 // --- arguments ---------------------------------------------------------------
 
 /** From 0.001 EGLD up, a number is also read as an amount of EGLD. */
@@ -389,11 +423,19 @@ const describeOnItself = async (
       for (let at = 0; at < count; at++) {
         const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
         parts.push(
-          await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
+          at < TOKEN_READS_LIMIT
+            ? await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
+            : tokenAmountUnread(token, bytesToBigInt(amount), u64Of(nonce))
         );
       }
       const then = thenCall(name, args);
-      return `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${endOf(then, alsoEgld)}`;
+      const unread = unreadTokensOf(name, args);
+      const sent = `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${endOf(then, alsoEgld)}`;
+      // Past the limit, the tokens are named but their decimals not read: the
+      // amounts are in base units, and the card holds Sign (F-a168150fbe).
+      return unread > 0
+        ? `${sent.endsWith(DO_NOT_SIGN) ? sent.slice(0, -DO_NOT_SIGN.length).trimEnd().replace(/\.$/, '') : sent}. It sends ${count} tokens; the decimals of the last ${unread} were not read, so their amounts are in base units. mvxsafe never proposes that many. ${DO_NOT_SIGN}`
+        : sent;
     }
     case 'ESDTLocalMint':
       if (args.length !== 2) return null;
