@@ -18,8 +18,8 @@
 //
 // Correct behaviour: at the root, where the tools look for them, these names
 // are sent to a hand check and cleaned up in any letter case, as CLAUDE.md is.
-// (src/tests/reviewWorkflow.test.ts keeps a nested src/.Claude/ to the
-// review; that is unchanged here.)
+// The same at every depth since the same day: src/tests/reviewWorkflow.test.ts
+// sends a nested src/.Claude/ to a hand check too.
 //
 // The test runs both real steps, as the workflow writes them, on a merge that
 // brings one file.
