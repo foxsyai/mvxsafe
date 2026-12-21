@@ -20,6 +20,7 @@ import {
   getAllSafes,
   importSafes,
   isValidSafeAddress,
+  MAX_IMPORT_SIZE,
   nameInUse,
   removeSafe
 } from 'multisig/savedSafes';
@@ -313,6 +314,11 @@ export const Safes = () => {
     if (!file) return;
     setError('');
     setNotice('');
+    // Refused before it is read: reading a huge file froze the tab.
+    if (file.size > MAX_IMPORT_SIZE) {
+      setError('That file is too large to be a list of safes.');
+      return;
+    }
     try {
       const { added, skipped, renamed, named, namesMarked } = importSafes(
         await file.text()

@@ -144,6 +144,12 @@ const LABEL_LENGTH = 40;
  * is marked "(imported)", as a safe's name is (RED-05); without it two
  * addresses read the same on the page (FIN-WEB-03, 5 Dec 2026). A name the
  * visitor gave an address is never replaced.
+ *
+ * The marks tried are remembered: trying them all again from the first for
+ * every name made a file of n names that clash cost n * n / 2 tries and froze
+ * the tab (X-c1db54d32a, 21 Dec 2026). A mark goes on the first characters
+ * of a name, so the count is kept per mark length and per those characters:
+ * long names that begin alike share their candidates, and so share it.
  */
 export const mergeLabels = (
   incoming: unknown
@@ -151,17 +157,29 @@ export const mergeLabels = (
   const fresh = clean(incoming);
   const labels = read();
   const taken = new Set(Object.values(labels).map(nameKey));
+  // The next mark worth trying for a stem: every one before it is taken, and
+  // taken only grows.
+  const nextAttempt = new Map<string, number>();
   let added = 0;
   let marked = 0;
   for (const [address, wanted] of Object.entries(fresh)) {
     if (Object.prototype.hasOwnProperty.call(labels, address)) continue;
     let label = wanted;
-    for (let attempt = 1; taken.has(nameKey(label)); attempt++) {
+    for (let attempt = 1; taken.has(nameKey(label)); ) {
       const suffix = attempt === 1 ? ' (imported)' : ` (imported ${attempt})`;
-      label = `${Array.from(wanted)
+      const stem = Array.from(wanted)
         .slice(0, LABEL_LENGTH - suffix.length)
         .join('')
-        .trimEnd()}${suffix}`;
+        .trimEnd();
+      const stemKey = `${suffix.length} ${nameKey(stem)}`;
+      const known = nextAttempt.get(stemKey) ?? attempt;
+      if (known > attempt) {
+        attempt = known;
+        continue;
+      }
+      label = `${stem}${suffix}`;
+      attempt++;
+      nextAttempt.set(stemKey, attempt);
     }
     if (label !== wanted) marked++;
     labels[address] = label;
