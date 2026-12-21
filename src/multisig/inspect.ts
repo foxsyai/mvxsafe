@@ -1034,8 +1034,15 @@ export const inspectCall = async (
   }
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.
-  // One that could not be read is red and held, as an upgrade's is, and the
-  // card offers to check it again (review of the merged fixes, 21 Dec 2026).
+  // Where a function runs, one that could not be read is red and held, as an
+  // upgrade's is, and the card offers to check it again (review of the merged
+  // fixes, 21 Dec 2026). Tokens with nothing after them, as Send token
+  // proposes, run nothing there: a payment, as plain EGLD is (re-review).
+  const afterSent = wireAfterTransfer(called, args);
+  const runsThere =
+    called === 'ESDTTransfer'
+      ? Boolean(afterSent && textOf(afterSent.endpoint))
+      : Boolean(called);
   let unread = false;
   const accountsRead: string[] = [];
   if (
@@ -1052,13 +1059,20 @@ export const inspectCall = async (
     } catch {
       // Said below: neither the code nor the owner is known.
     }
-    if (!facts) {
+    if (!facts && !runsThere) {
+      checks.push({
+        tone: 'warn',
+        text: 'The contract it pays could not be read just now: who owns it is not known. Refresh before signing.'
+      });
+    } else if (!facts) {
       checks.push({
         tone: 'bad',
         text: 'The contract it calls could not be read just now: whether it holds code, and who owns it, is not known. Check again before signing.'
       });
       held = true;
       unread = true;
+    } else if (!facts.codeHash && !runsThere) {
+      // A payment: nothing to run there, nothing to say.
     } else if (!facts.codeHash) {
       // The form refuses it (CallForm noCode). A contract's address follows
       // from its deployer and nonce, so code can be put there after the
