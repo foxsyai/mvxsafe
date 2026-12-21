@@ -5,7 +5,7 @@
 // been read, two views a key at four reads a second: 1,000 strangers' keys are
 // some eight minutes of "Reading the safe's cancel keys...", 10,000 over an
 // hour. A key could be chosen only from that list, which stops at the API's
-// window of 10,000, and the call form refuses token transfers: a real key
+// window of 10,000 and the call form refuses token transfers: a real key
 // past the window could not be cancelled from the site at all.
 //
 // Expected: the keys show as soon as they are listed and their vestings as
@@ -150,7 +150,7 @@ const renderForm = async () => {
 const propose = () => screen.getByRole('button', { name: 'Propose' });
 
 describe('F-84801e5b93: the Cancel form does not wait for every key', () => {
-  it('shows the keys as soon as they are listed, and each vesting as it is read', async () => {
+  it('shows the keys as soon as they are listed and each vesting as it is read', async () => {
     await renderForm();
     expect(screen.getAllByRole('radio')).toHaveLength(HELD);
     expect(

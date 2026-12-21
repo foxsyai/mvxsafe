@@ -282,9 +282,9 @@ export const cached = async <T>(
 };
 
 // A token or a collection the API does not know (404), remembered like an
-// answer: the sentence of one action can name hundreds of them, and each was
+// answer: the sentence of one action can name hundreds of them and each was
 // asked again on every read (F-a168150fbe, 21 Dec 2026). Nothing else: a
-// transaction not indexed yet, or an account being created, is asked again.
+// transaction not indexed yet or an account being created, is asked again.
 const MISSING_PATH = /^\/(tokens|collections)\/[^/?]+$/;
 const missing = new Map<string, { at: number; error: unknown }>();
 

@@ -2,12 +2,12 @@
  * X-c274e131f8, every account a card reads, on the page (review of the merged
  * fixes, 21 Dec 2026).
  *
- * A transaction of this tab, and "Check again", let go of the cached reads of
+ * A transaction of this tab and "Check again", let go of the cached reads of
  * the safe and of an upgrade's target and source only. A deploy's source and
  * the contract a call goes to stayed cached for two minutes, so the card read
  * again said what it had said before.
  *
- * Expected: the page lets go of every account a card's checks name as read,
+ * Expected: the page lets go of every account a card's checks name as read
  * and never of '' (which every cached read would match).
  */
 import '../../display/restoreSetImmediate';

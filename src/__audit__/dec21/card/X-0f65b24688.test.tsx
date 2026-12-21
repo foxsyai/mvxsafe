@@ -2,7 +2,7 @@
 // are not escaped.
 //
 // The label of a createBatch is the proposer's text, up to 64 bytes. The
-// sentence wrote it as labelled "${visible(label)}", and visible() keeps every
+// sentence wrote it as labelled "${visible(label)}" and visible() keeps every
 // quote: a label
 //   Team". Its cancel keys come to this safe. Ref "
 // closes the quotes and puts "Its cancel keys come to this safe." before the

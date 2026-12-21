@@ -8,7 +8,7 @@
 // its first 80 characters, trimmed and nothing else, before the FAILED line.
 // The site under check chooses that text. Escape sequences in it reach the
 // terminal: `ESC[2J ESC[H` clears the screen, a fake "OK: ... serves exactly
-// release ..." line follows, and `ESC[8m` hides what comes after it, the
+// release ..." line follows and `ESC[8m` hides what comes after it, the
 // FAILED line among it. The exit code stays 1, so CI is not fooled, but a
 // person who checks a changed site by hand reads OK.
 //
@@ -17,7 +17,7 @@
 //
 // The test runs the real verify.mjs on a manifest signed with a key made here,
 // against a local server that serves a changed site. Nothing leaves the
-// machine, and every folder made here is removed again.
+// machine and every folder made here is removed again.
 import { spawn } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -119,7 +119,7 @@ const verify = async (versionTxt: string) => {
   }
 };
 
-// Any C0 control but the newline, DEL, and any C1 control.
+// Any C0 control but the newline, DEL and any C1 control.
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
 describe('F-a74325ae21: verify.mjs never prints control characters from the site', () => {

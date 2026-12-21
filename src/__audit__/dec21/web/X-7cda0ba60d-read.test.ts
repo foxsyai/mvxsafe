@@ -6,7 +6,7 @@
  * them (FND-03). Anyone can send a safe tokens whose identifiers sort before
  * the real one, so past the limit the real one is not read. The safe's page
  * and the Send form say so; readCard built the list's card from the tokens
- * alone, and the list could not.
+ * alone and the list could not.
  *
  * Run, from the app folder: npx jest src/__audit__/dec21/web/X-7cda0ba60d-read.test.ts
  */

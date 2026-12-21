@@ -10,7 +10,7 @@
 // back release was skipped without a word: an older release named latest
 // passed.
 //
-// Expected: FAILED, and a non-zero exit, when the clone's version cannot be
+// Expected: FAILED and a non-zero exit, when the clone's version cannot be
 // read. The same harness as X-d49af1fcc2: a throwaway clone, a stand-in for
 // fetch, no network, every folder removed again.
 import { spawnSync } from 'node:child_process';
@@ -150,7 +150,7 @@ it('control: a clone at 1.0.2 fails a "latest" at 1.0.1', () => {
   expect(run.status).toBe(1);
 });
 
-it('a clone whose version is not x.y.z fails, and says why', () => {
+it('a clone whose version is not x.y.z fails and says why', () => {
   CLONE_VERSION = '1.1.0-rc.1';
   const run = verify({ latest: '1.0.1', served: '1.0.1' });
   expect(run.stdout).toMatch(/FAILED: .*package\.json/);

@@ -1,5 +1,5 @@
 /**
- * X-6338117a26: an imported name equal to a saved safe's name, or any name
+ * X-6338117a26: an imported name equal to a saved safe's name or any name
  * that clashes with nothing, is shown in place of an address with nothing to
  * say it came from a file.
  *
@@ -35,7 +35,7 @@ const STRANGER =
 const fileWith = (labels: Record<string, string>) =>
   JSON.stringify({ app: 'mvxsafe', safes: [], labels });
 
-/** The line as a signer reads it: the name, and any mark beside it. */
+/** The line as a signer reads it: the name and any mark beside it. */
 const lineFor = async (address: string) => {
   let line: HTMLElement | undefined;
   await act(async () => {

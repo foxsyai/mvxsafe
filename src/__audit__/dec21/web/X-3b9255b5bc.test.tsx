@@ -5,7 +5,7 @@
  * mergeLabels marks an imported name "(imported)" when another address
  * already has it (FIN-WEB-03). setLabel, behind the pencil, did not compare
  * at all, so the same state came the other way round: a file names a
- * stranger "Finance lead", and when the visitor later gives that name to the
+ * stranger "Finance lead" and when the visitor later gives that name to the
  * real member, both addresses read "Finance lead" in "signed by" and on the
  * board.
  *

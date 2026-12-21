@@ -4,14 +4,14 @@
 // The token of a createBatch and the keys of a cancel are decoded from the
 // action's arguments as text, with no check (vesting.js textOf). The details
 // under the sentence (VestingDetails.tsx) printed the token and the cancel
-// key raw, and the checks of a batch (vestingCard.ts amountIn) put the raw
+// key raw and the checks of a batch (vestingCard.ts amountIn) put the raw
 // token in their lines, a GREEN one included: "It pays exactly what mvxvest
 // wants now: 1,000,000 <token>". A right-to-left override or invisible
 // characters in that identifier then reorder or hide what the signer reads,
 // in a line mvxsafe writes. The label beside it already goes through
 // visible(), as does the key in vestingCard's own red line.
 //
-// Expected: every identifier is written through visible(), and a token that
+// Expected: every identifier is written through visible() and a token that
 // is not a valid identifier gets no green line: it is a shape mvxsafe never
 // proposes, said in red.
 jest.mock('multisig/network', () => {

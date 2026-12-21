@@ -2,7 +2,7 @@
 // name any sender chose.
 //
 // readHistory copied the API's `function` field of every transaction to the
-// safe as it came, and the page printed it in the Action column. Anyone can
+// safe as it came and the page printed it in the Action column. Anyone can
 // send the safe a transaction whose data starts with words of their choice,
 // so a stranger could write "Migrate your funds to ..." on the safe's page in
 // mvxsafe's own column.

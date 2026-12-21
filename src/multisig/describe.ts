@@ -182,7 +182,7 @@ const tokenAmount = async (
 
 /**
  * The most tokens one sentence reads the decimals of. An action has room for
- * hundreds of identifiers, and each read goes through the one paced queue the
+ * hundreds of identifiers and each read goes through the one paced queue the
  * pending list waits on (audit of 21 Dec 2026, F-a168150fbe). mvxsafe never
  * proposes more than two in one transfer.
  */
@@ -204,7 +204,7 @@ const tokenAmountUnread = (
 /**
  * How many tokens of a MultiESDTNFTTransfer the safe runs on itself are past
  * TOKEN_READS_LIMIT, so that their decimals are not read: 0 for any other
- * call, or one whose tokens cannot be read out of it.
+ * call or one whose tokens cannot be read out of it.
  */
 export const unreadTokensOf = (name: string, args: Uint8Array[]): number => {
   if (name !== 'MultiESDTNFTTransfer' || args.length < 2) return 0;
@@ -233,7 +233,7 @@ const numberReading = (bytes: Uint8Array): string => {
  * Bytes of a 32-byte value past its leading zeros, up to which it is also read
  * as a number. A contract's address has 8 zero bytes and then 0500 (24 left),
  * a system contract's 9 and then 01 (23 left), a wallet's next to none: none
- * of them is that short, and any amount a token can have is.
+ * of them is that short and any amount a token can have is.
  */
 const ADDRESS_ALSO_A_NUMBER_UP_TO = 22;
 
@@ -266,7 +266,7 @@ export const describeArgument = (bytes: Uint8Array): string => {
   if (/^[A-Za-z][A-Za-z0-9_.\-]*$/.test(text)) {
     // A word is just as likely an integer: "disabled" is also
     // 7,235,441,138,447,705,444, a fee of 7.2 EGLD (audit UPG-03, 14 Oct
-    // 2026), and "MaxAmount" about 1,427 EGLD. The proposer chooses the bytes,
+    // 2026) and "MaxAmount" about 1,427 EGLD. The proposer chooses the bytes,
     // so a longer word is no safer: both are said, whatever its length (audit
     // of 21 Dec 2026, F-f536bd3fc7). Past 32 bytes no amount fits: text.
     if (bytes.length > 32) return text;
@@ -350,8 +350,8 @@ const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) => {
  * ", then call deposit() there": the function a token transfer calls after it.
  * A name with "@" in it is said as written AND as a node can split it, for on
  * the same-shard path the node builds that call as the raw name, "@" and hex
- * arguments and splits it at "@" again; such a name, or one no contract can
- * have, is `odd`, and the sentence ends with the do-not-sign warning (audit of
+ * arguments and splits it at "@" again; such a name or one no contract can
+ * have, is `odd` and the sentence ends with the do-not-sign warning (audit of
  * 21 Dec 2026, F-9d54bfbae7 and X-d24830a698).
  */
 const thenCall = (
@@ -441,7 +441,7 @@ const describeOnItself = async (
       const unread = unreadTokensOf(name, args);
       const sent = `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${endOf(then, alsoEgld)}`;
       // Past the limit, the tokens are named but their decimals not read: the
-      // amounts are in base units, and the card holds Sign (F-a168150fbe).
+      // amounts are in base units and the card holds Sign (F-a168150fbe).
       return unread > 0
         ? `${sent.endsWith(DO_NOT_SIGN) ? sent.slice(0, -DO_NOT_SIGN.length).trimEnd().replace(/\.$/, '') : sent}. It sends ${count} tokens; the decimals of the last ${unread} were not read, so their amounts are in base units. mvxsafe never proposes that many. ${DO_NOT_SIGN}`
         : sent;
@@ -859,7 +859,7 @@ const describeCall = async (
   // A function name no contract can have comes from a proposer's own tool,
   // never from mvxsafe's form. Bare and first, "claimRewards() on erd1<other>.
   // Note: (" read as a call to another contract: the receiver and the EGLD are
-  // said first, and the name between quotes (audit of 21 Dec 2026, F-af8e6d50ed).
+  // said first and the name between quotes (audit of 21 Dec 2026, F-af8e6d50ed).
   if (name && !ENDPOINT.test(name)) {
     return `A call to ${to === safe ? `THIS SAFE (${to})` : to}${alsoEgld}, under a function name no contract can have: ${describeCallOf(endpoint, args)}. mvxsafe never proposes such a name. ${DO_NOT_SIGN}`;
   }

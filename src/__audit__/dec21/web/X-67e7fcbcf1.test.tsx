@@ -5,7 +5,7 @@
  * A file can name any address: a safe, the owner of a contract, a former
  * signer, a sender in the history. AddressLine shows the name in place of
  * the address there, but the pencil that changes or removes it is offered
- * only on the board and proposer lists. A name found to be false stayed,
+ * only on the board and proposer lists. A name found to be false stayed
  * and went on into every file exported later; only clearing the site's data,
  * which loses the list of safes too, took it away.
  *

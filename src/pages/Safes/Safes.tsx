@@ -499,9 +499,9 @@ export const Safes = () => {
 
               <dl className='mt-4 flex items-start justify-between gap-6 text-sm'>
                 <div>
-                  {/* The EGLD always, and a token only under it: anyone can
+                  {/* The EGLD always and a token only under it: anyone can
                       send a safe a token, under a name and in an amount of
-                      their choosing, and one used to take the EGLD's place on
+                      their choosing and one used to take the EGLD's place on
                       the card (F-fbdd3a851c, 21 Dec 2026). */}
                   <dt className='text-xs text-[#6B7280]'>EGLD</dt>
                   <dd className='mt-1 text-white'>

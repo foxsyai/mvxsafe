@@ -64,7 +64,7 @@ export const DEFAULT_KEY_FILE = join(homedir(), '.config', 'foxleague-agent', 'r
 /** Where keygen puts a new key. */
 export const NEW_KEY_FILE = join(homedir(), '.config', 'mvxsafe', 'release-key.pem');
 
-// Replace refs off: with them, git would read another commit, tree or file for the tag's, and the build's
+// Replace refs off: with them, git would read another commit, tree or file for the tag's and the build's
 // dependencies run as the user who can write them (F-3719e25be0).
 const git = (args, cwd = REPO) =>
   execFileSync('git', ['-C', cwd, ...args], {
@@ -178,9 +178,9 @@ const checkTool = (tag, commit, when) => {
   try {
     git(['diff', '--quiet', commit, '--', ...TOOL_PATHS]);
     // Both commands above compare the index for a file flagged skip-worktree or assume-unchanged, whatever
-    // its bytes on disk, and the build runs as the user who can set those flags (F-3719e25be0). So every file
+    // its bytes on disk and the build runs as the user who can set those flags (F-3719e25be0). So every file
     // the commit holds there must be a plain file on disk, under real folders (a link hashes as what it points
-    // to), and its bytes must hash to the commit's blob; a missing file throws.
+    // to) and its bytes must hash to the commit's blob; a missing file throws.
     const held = git(['ls-tree', '-r', '--full-tree', commit, '--', ...TOOL_PATHS])
       .split('\n')
       .map((line) => line.match(/^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/));

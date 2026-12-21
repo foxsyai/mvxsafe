@@ -4,7 +4,7 @@
  *
  * The person creating a safe is usually on its board, so the form fills its
  * first empty row with the connected address. sdk-dapp puts the address a
- * wallet named in its store before the sign-in is proven (provenSignIn), and
+ * wallet named in its store before the sign-in is proven (provenSignIn) and
  * a refused one is then logged out; but the row kept the address. Signed in
  * again with the right wallet, the row is no longer empty and is left alone:
  * the safe would be created with the stranger's address on its board. The
@@ -68,7 +68,7 @@ test('a sign-in that ends takes its address out of the row it filled', async () 
     view = render(page());
   });
   expect(rows()[0]).toBe(NAMED);
-  // Refused, and logged out.
+  // Refused and logged out.
   session('');
   await act(async () => {
     view!.rerender(page());

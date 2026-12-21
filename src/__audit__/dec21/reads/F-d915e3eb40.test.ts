@@ -9,12 +9,12 @@
  * (FIN-CON-01) or whose signatures a seat change revives (FND-01). When
  * getPendingActionFullInfo fails (a stored action of about 12 KB is enough,
  * SC-01), it fell back to the cards the page passed in and the page's
- * `olderUnread`, 0 by default, and 0 also when the page had read the list
+ * `olderUnread`, 0 by default and 0 also when the page had read the list
  * whole but shows 20 cards. The card then said nothing about the actions it
  * could not see.
  *
  * Expected: with the full list unreadable, the action numbers that are
- * neither among the known cards nor known to be finished count as not read,
+ * neither among the known cards nor known to be finished count as not read
  * and the card says so.
  */
 jest.mock('multisig/network', () => {

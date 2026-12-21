@@ -5,9 +5,9 @@
 // holds no code.
 //
 // The propose form refuses it ("There is no contract at this address",
-// CallForm noCode), and an upgrade or a deploy whose source holds no code is
+// CallForm noCode) and an upgrade or a deploy whose source holds no code is
 // said in red. A call read back from the chain was not: inspectCall said the
-// contract's owner only when the account had a code hash, and nothing at all
+// contract's owner only when the account had a code hash and nothing at all
 // when it had none or could not be read. A contract address is worked out from
 // its deployer and nonce, so a proposer can name the address of a contract
 // they deploy after the signatures, with the safe's EGLD.
@@ -62,7 +62,7 @@ beforeEach(() => {
   mockTrial.answer = async () => ({ gasLimit: 3_800_000 });
 });
 
-test('control: a contract with code is not said empty, and nothing holds', async () => {
+test('control: a contract with code is not said empty and nothing holds', async () => {
   const inspection = await inspectAction(call(OWNED), SAFE);
   expect(
     inspection.checks.some((check) => /no contract at/i.test(check.text))
@@ -70,7 +70,7 @@ test('control: a contract with code is not said empty, and nothing holds', async
   expect(inspection.hold).toBeUndefined();
 });
 
-test('an address with no code is said in red, and Sign is held', async () => {
+test('an address with no code is said in red and Sign is held', async () => {
   const inspection = await inspectAction(call(EMPTY), SAFE);
   expect(
     red(inspection.checks).some((check) => /no contract at/i.test(check.text))

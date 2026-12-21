@@ -4,13 +4,13 @@
  *
  * The cards' buttons wait SETTLE_MS when a place in the list gets another
  * card (FIN-WEB-07), but not when a card already there changes size. A card's
- * checks arrive after its sentence, each card's on its own, and add lines to
- * it: every card under it moves down, and its own Sign comes alive in the
- * same render. So when the card below has had its checks and can be signed,
+ * checks arrive after its sentence, each card's on its own and add lines to
+ * it: every card under it moves down and its own Sign comes alive in the
+ * same render. So when the card below has had its checks and can be signed
  * and the one above gets its own, a press aimed at the lower card's buttons
  * can land on the upper card's Sign, live for no time at all.
  *
- * jsdom has no layout: a card grows when its checks bring lines, and a card
+ * jsdom has no layout: a card grows when its checks bring lines and a card
  * moves when one above it grows.
  *
  * Run, from the app folder: npx jest src/__audit__/dec21/web/F-1ad714d4f8.test.tsx
@@ -175,7 +175,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test('control: the lower card growing moves nothing under the pointer, and holds nothing', async () => {
+test('control: the lower card growing moves nothing under the pointer and holds nothing', async () => {
   holdChecksOf(6);
   await renderPage();
   expect(signOf(7)).toBeEnabled();
@@ -192,7 +192,7 @@ test('the upper card growing over a card that can be signed holds the buttons a 
   expect(signOf(7)).toBeDisabled();
   await answerSeven();
   expect(screen.getByText('A second line the checks brought.')).toBeVisible();
-  // The card below has just moved, and the Sign of the one above is new.
+  // The card below has just moved and the Sign of the one above is new.
   expect(signOf(7)).toBeDisabled();
   expect(signOf(6)).toBeDisabled();
   await settle(1600);

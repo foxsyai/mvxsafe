@@ -492,9 +492,9 @@ const SafeView = ({ address }: { address: string }) => {
   };
 
   // What the cards' checks read besides the safe: the contract an upgrade
-  // replaces the code of, and where its new code is. A transaction of this tab
+  // replaces the code of and where its new code is. A transaction of this tab
   // forgot only the safe, so after an upgrade the target's old code came back
-  // from the cache, and an upgrade back to it read as one that "changes no
+  // from the cache and an upgrade back to it read as one that "changes no
   // code" (X-c274e131f8, 21 Dec 2026). And every other account a card's checks
   // name as read, a deploy's source or the contract a call goes to; never ''
   // which every cached read would match (review of the merged fixes).
@@ -810,9 +810,9 @@ const SafeView = ({ address }: { address: string }) => {
   // moment. Before the paint: the new order is never shown with live buttons.
   // The same when a card grows or shrinks over one that could already be
   // signed: its checks arrive after its sentence and add lines, every card
-  // under it moves, and its own Sign comes alive in the same render
+  // under it moves and its own Sign comes alive in the same render
   // (F-1ad714d4f8, 21 Dec 2026). Each place says which card it holds, what
-  // its checks show, and whether its Sign waits for them no more.
+  // its checks show and whether its Sign waits for them no more.
   const places = [
     ...(wanted ? [wanted] : []),
     ...cards.filter((listed) => listed.actionId !== wanted?.actionId)

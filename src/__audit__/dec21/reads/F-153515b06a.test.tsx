@@ -3,15 +3,15 @@
 //
 // Anyone can create small cancelable vestings on mvxvest and send their cancel
 // keys to a safe. The safe page mounts the holdings (HeldCancelKeys) on every
-// visit, and readHeldCancelKeys read the vesting of every key the safe holds,
+// visit and readHeldCancelKeys read the vesting of every key the safe holds,
 // up to 10,000, two views a key, all of them put in the app's one FIFO queue at
 // once (Promise.all). At four reads a second, 1,000 keys are 2,000 views and
-// more than eight minutes, and every read asked for after them (the checks
+// more than eight minutes and every read asked for after them (the checks
 // that release Sign, a Refresh) waits behind them. Closing the page left them
 // all in the queue.
 //
 // Expected: the holdings count every key, read the vestings of a few only
-// (20) without being asked, and the rest on demand; never more than a few
+// (20) without being asked and the rest on demand; never more than a few
 // views wait in the queue at once, so what is asked later is not stuck behind
 // them; and a page that is closed stops asking.
 //

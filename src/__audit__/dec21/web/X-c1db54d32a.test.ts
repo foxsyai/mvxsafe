@@ -2,12 +2,12 @@
  * X-c1db54d32a: an import file with many identical names freezes the tab.
  *
  * mergeLabels (src/multisig/addressBook.ts) marks a name already in use
- * "(imported)", "(imported 2)" and so on, and for every name of the file it
+ * "(imported)", "(imported 2)" and so on and for every name of the file it
  * tried those marks again from the first. A file that gives the same name to
  * n addresses costs n * n / 2 tries, all in one synchronous call. Nothing
  * limited the size of the file either: the safes are cut at MAX_SAFES, but
  * only after the whole file was parsed and its names merged. (The number of
- * names is left free: BRW-04 keeps a file of 40,000 of them working, and the
+ * names is left free: BRW-04 keeps a file of 40,000 of them working and the
  * size of the file bounds it.)
  *
  * Run, from the app folder: npx jest src/__audit__/dec21/web/X-c1db54d32a.test.ts

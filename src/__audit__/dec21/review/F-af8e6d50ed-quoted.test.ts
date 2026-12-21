@@ -5,10 +5,10 @@
 //
 // Text a proposer chooses is shown between quotes with every quote inside
 // escaped (quoted()), so it cannot pass for the rest of the sentence. Some
-// places still wrote it bare, or between quotes it could close: an invalid
+// places still wrote it bare or between quotes it could close: an invalid
 // token identifier in the sentence, the flags and values of controlChanges,
-// the role names of setSpecialRole, and in red lines the function a safe calls
-// on itself, the function a hidden "@" runs, and the function named after a
+// the role names of setSpecialRole and in red lines the function a safe calls
+// on itself, the function a hidden "@" runs and the function named after a
 // key of mvxvest leaves the safe.
 //
 // Expected: each such text between escaped quotes when it is not a plain

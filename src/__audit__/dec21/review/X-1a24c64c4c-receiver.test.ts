@@ -5,7 +5,7 @@
 // 21 Dec 2026).
 //
 // The fix says in red that there is no contract at an address that holds no
-// code, and holds Sign. It read only the action's own receiver, and only when
+// code and holds Sign. It read only the action's own receiver and only when
 // that was not the safe. ESDTNFTTransfer and MultiESDTNFTTransfer, which the
 // safe runs on itself, carry their real receiver in their arguments, so a
 // function called after such a transfer at an address with no code went

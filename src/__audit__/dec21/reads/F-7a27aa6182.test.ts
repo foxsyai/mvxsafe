@@ -4,16 +4,16 @@
 //
 // A carry-out the nodes call failed is held back until the API's record says
 // which kind of failure it was (FIN-TXB-07). After WORD_LOOKS looks, about
-// nine seconds, the toast settles with the network's reason alone, and the
+// nine seconds, the toast settles with the network's reason alone and the
 // settler stops watching it: when the record turns final later and says the
 // call went through, nothing tells the board, who can propose and sign the
 // same payment again.
 //
 // The plain title at the fourth look is pinned by the settler's own test (see
 // src/helpers/tests/settleTrackedTransactions.test.ts). Expected here: after
-// it, the settler keeps looking for the record alone, and once it says what
+// it, the settler keeps looking for the record alone and once it says what
 // happened the toast is shown again with those words; the session is not
-// failed a second time, and the looking ends after GIVE_UP_MS.
+// failed a second time and the looking ends after GIVE_UP_MS.
 jest.mock('axios', () => {
   const get = jest.fn();
   const post = jest.fn();

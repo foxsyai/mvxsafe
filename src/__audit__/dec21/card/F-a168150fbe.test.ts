@@ -8,11 +8,11 @@
 // write its amount, with no limit on how many. An action has room for
 // hundreds of well-formed identifiers of tokens that do not exist: every
 // pending list waits for each card's sentence, the reads go through the one
-// paced queue, and a 404 is not cached, so the page waits minutes on every
+// paced queue and a 404 is not cached, so the page waits minutes on every
 // load.
 //
 // Expected: the first few tokens read, the rest named by identifier and amount
-// in base units without a read, a line that says their decimals were not read,
+// in base units without a read, a line that says their decimals were not read
 // and Sign held, since a decimal not read can change the amount a signer reads.
 jest.mock('multisig/network', () => {
   const base =
@@ -70,7 +70,7 @@ beforeEach(() => {
 });
 
 describe('control: a few tokens', () => {
-  test('each is read, and nothing is said unread or held', async () => {
+  test('each is read and nothing is said unread or held', async () => {
     const sentence = await describeAction(tokens(2), SAFE);
     expect(mockReads.tokens).toBe(2);
     expect(sentence).not.toMatch(/not read/);
@@ -90,7 +90,7 @@ describe('F-a168150fbe: forty tokens', () => {
     expect(sentence).toMatch(/not read/);
   });
 
-  test('a line says the decimals were not read, and Sign is held', async () => {
+  test('a line says the decimals were not read and Sign is held', async () => {
     const inspection = await inspectAction(tokens(40), SAFE);
     expect(
       inspection.checks.some(

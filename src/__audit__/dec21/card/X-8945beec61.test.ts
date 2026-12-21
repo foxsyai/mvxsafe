@@ -7,10 +7,10 @@
 // The card said "The source holds no code. Carrying this out would fail." and
 // left Sign and Carry it out free. A contract address follows from its
 // deployer and nonce: whoever controls the deployer can put any code there
-// after the signatures, and the upgrade or the deploy then copies that code,
+// after the signatures and the upgrade or the deploy then copies that code,
 // a deploy running its init with the safe's EGLD.
 //
-// Expected: the line says that code can still be put there, and Sign is held,
+// Expected: the line says that code can still be put there and Sign is held,
 // for an upgrade and for a deploy.
 jest.mock(
   'multisig/network',
@@ -70,7 +70,7 @@ describe('X-8945beec61: a source with no code', () => {
     ['an upgrade', upgrade(EMPTY)],
     ['a deploy', deploy(EMPTY)]
   ] as const) {
-    test(`${what}: said that code can still be put there, and Sign is held`, async () => {
+    test(`${what}: said that code can still be put there and Sign is held`, async () => {
       const inspection = await inspectAction(action, SAFE);
       expect(
         inspection.checks.some(

@@ -13,7 +13,7 @@ import {
 // vesting it can stop, so the board sees what it controls (brief of 6 Nov
 // 2026). Read only when the safe holds any NFT at all. Anyone can send the
 // safe keys of their own, so every key is counted but only the first few
-// vestings are read on a visit, and more when asked: a thousand keys were
+// vestings are read on a visit and more when asked: a thousand keys were
 // minutes of reads ahead of the checks that release Sign (F-153515b06a).
 
 export const HeldCancelKeys = ({

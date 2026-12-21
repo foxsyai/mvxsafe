@@ -9,7 +9,7 @@
 // (CallForm.tsx, legacyCalls.js buildProposeCall). A name read back from the
 // chain was never held to that rule: describeCallOf wrote it through visible(),
 // which keeps every printable ASCII character, spaces, parentheses and dots
-// included, and the sentence put it first:
+// included and the sentence put it first:
 //
 //   endpoint_name = "claimRewards() on erd1<known contract>. Note: ("
 //   to            = a wallet of the proposer, 100 EGLD
@@ -17,12 +17,12 @@
 // read "Call claimRewards() on erd1<known contract>. Note: (() on erd1<wallet>,
 // sending 100 EGLD with it": a harmless call to a known contract, with the
 // real receiver and amount only after the injected text. inspectCall had no
-// check for such a name either, no hold, and no word that the receiver is a
+// check for such a name either, no hold and no word that the receiver is a
 // wallet, where no function runs.
 //
 // Expected: the real receiver and amount come first, the name is shown between
 // quotes, the sentence ends with the "do not sign" warning, a red line holds
-// Sign, and a call with a function to a wallet is said to be one.
+// Sign and a call with a function to a wallet is said to be one.
 jest.mock(
   'multisig/network',
   () => require('../../../multisig/tests/contractsMock').contractsNetworkMock

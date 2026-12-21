@@ -1,6 +1,6 @@
 /**
  * F-fd1a7cf494, review of the fix: the name is normalized before the
- * invisible characters are taken out, and not after.
+ * invisible characters are taken out and not after.
  *
  * "Jose" + U+034F (or U+200D) + U+0301: the invisible character keeps the
  * accent from joining the "e" while NFKC runs; once it is taken out, what is

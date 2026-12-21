@@ -3,10 +3,10 @@
  * safe's card in the list.
  *
  * The card leads with featuredToken (src/multisig/reads.ts): the best priced
- * token whatever it is worth, or a lone token with no price. Anyone can send a
+ * token whatever it is worth or a lone token with no price. Anyone can send a
  * safe a token, under an identifier and in an amount of their choosing. The
  * card then showed that token's identifier and amount where the EGLD balance
- * was, and the EGLD balance was gone from the list: a safe that holds 3.5
+ * was and the EGLD balance was gone from the list: a safe that holds 3.5
  * EGLD read as one that holds a million of "USDC-ffffff".
  *
  * Run, from the app folder: npx jest src/__audit__/dec21/web/F-fbdd3a851c.test.tsx

@@ -43,7 +43,7 @@ export const AddressLine = ({
   const [herotag, setHerotag] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  // Why the name typed was not saved: its shape, or another address has it.
+  // Why the name typed was not saved: its shape or another address has it.
   const [refused, setRefused] = useState<'' | 'shape' | 'taken'>('');
 
   // One line can be given another address, as the banner naming a safe's

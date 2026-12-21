@@ -13,11 +13,11 @@
 // flags for this reason (OPX-07); checkTool does not.
 //
 // Correct behaviour: a release tool whose bytes on disk are not the tag's is
-// refused, flagged or not, before the build and after it, and the key is not
+// refused, flagged or not, before the build and after it and the key is not
 // opened.
 //
 // The test builds a throwaway repository with the release tool as it is here,
-// tagged v1.0.0 and pushed to a bare origin, and a stand-in for `pnpm` that
+// tagged v1.0.0 and pushed to a bare origin and a stand-in for `pnpm` that
 // "builds" a tiny site, so nothing is installed and nothing leaves the
 // machine. Every folder made here is removed again.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -38,7 +38,7 @@ import { join } from 'node:path';
 // src/__audit__/dec21/tooling -> the repository root is four levels up.
 const ROOT = join(__dirname, '..', '..', '..', '..');
 
-// What the stand-in for pnpm does on build-mainnet: a tiny site, and, when
+// What the stand-in for pnpm does on build-mainnet: a tiny site and, when
 // HIDE_TOOL names a file of the tool, what a hostile dependency would do to
 // it so that git no longer sees it (HIDE_MODE): rewrite it and flag it;
 // rewrite it and have a replace ref swap the tag's commit for one that holds
@@ -199,7 +199,7 @@ describe('F-3719e25be0: release.mjs refuses a release tool hidden from git statu
   );
 
   // Review of this fix (21 Dec 2026): git can be told to read another commit
-  // for the tag's (a replace ref), the tag can be moved after it was checked,
+  // for the tag's (a replace ref), the tag can be moved after it was checked
   // and a link with the same bytes hashes as the file it points to.
   it.each(['replace', 'retag', 'link'])(
     'refuses a tool the build hid from git by %s, before the key is opened',

@@ -2,13 +2,13 @@
 // (review of the merged fixes, 21 Dec 2026).
 //
 // "Read the keys again" forgot the keys read on their own but not the key
-// chosen: a key past the first ones came back not read, still chosen, and the
+// chosen: a key past the first ones came back not read, still chosen and the
 // form said "The vesting of this key is being read." with nothing reading it.
-// And while the list was still loading, or could not be read, a key named by
+// And while the list was still loading or could not be read, a key named by
 // its identifier was read but shown nowhere, so it could not be chosen.
 //
 // Expected: reading the keys again clears the choice; a key named by its
-// identifier is shown, and can be proposed, whether or not the list is there.
+// identifier is shown and can be proposed, whether or not the list is there.
 jest.mock('multisig/network', () => {
   const base = require('../../display/fixtures').networkMock;
   return {

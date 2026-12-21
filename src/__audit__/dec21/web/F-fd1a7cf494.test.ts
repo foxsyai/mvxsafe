@@ -5,7 +5,7 @@
  * and the blank letters, but not the other default-ignorable code points of
  * category Mn: the variation selectors (U+FE00-FE0F, U+E0100-E01EF) and the
  * combining grapheme joiner (U+034F). None of them takes any space. So
- * "Alice" followed by U+FE0F looks exactly like "Alice", and the check that
+ * "Alice" followed by U+FE0F looks exactly like "Alice" and the check that
  * marks an imported name already in use for another address "(imported)"
  * compares the two as different names. The same mark slipped between the
  * letters of "erd1" let a name pass for an address.

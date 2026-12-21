@@ -17,7 +17,7 @@
 // The test runs each script, as it is here, in a throwaway folder where
 // @playwright/test is a stand-in: its page answers what the case asks (the
 // section's title, the panel's texts, a policy header and a console message,
-// each with escape sequences) and opens nothing. Nothing calls the network,
+// each with escape sequences) and opens nothing. Nothing calls the network
 // and every folder made here is removed again.
 import { spawnSync } from 'node:child_process';
 import {
@@ -112,7 +112,7 @@ const runCheck = (script: string, fake: object) => {
   }
 };
 
-// Any C0 control but the newline, DEL, and any C1 control.
+// Any C0 control but the newline, DEL and any C1 control.
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
 describe('X-c81fb8293a: guide-metamask-check.mjs never prints control characters from the page', () => {

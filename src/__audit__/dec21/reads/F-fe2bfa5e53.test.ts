@@ -2,15 +2,15 @@
  * @jest-environment node
  *
  * F-fe2bfa5e53 (audit of 21 Dec 2026): a called contract's error message
- * reaches the toast's title without the control and bidi filter, and on the
+ * reaches the toast's title without the control and bidi filter and on the
  * API's path without a length limit.
  *
  * The settler puts the network's reason for a failure in the toast's title,
  * before what a failed carry-out means for the safe ("what it sent is gone").
  * The reason is the called contract's own words. Only the hex path dropped
  * control and format characters; the bracket path of the nodes' reason only
- * trimmed it and cut it at 200 characters, and the API's returnMessage was
- * taken as it came, of any length. A U+202E turns the text after it around,
+ * trimmed it and cut it at 200 characters and the API's returnMessage was
+ * taken as it came, of any length. A U+202E turns the text after it around
  * and a long message pushes the warning out of sight.
  *
  * Expected: every reason, whichever path it comes by, holds no control or

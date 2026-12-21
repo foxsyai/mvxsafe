@@ -8,12 +8,12 @@
 // the 9 KB of an action. inspectCancel reads, for each distinct cancel key,
 // whether the safe holds it and mvxvest's vesting of it; keyLeavingChecks
 // reads the vesting of every cancel key sent anywhere else, duplicates
-// included. All of it goes through the one paced read queue the page shares,
+// included. All of it goes through the one paced read queue the page shares
 // and the page's load waits for the checks: one proposer's card keeps the
-// page loading for minutes, and again on every Refresh.
+// page loading for minutes and again on every Refresh.
 //
 // mvxsafe proposes one key at a time. Expected: each key read once, at most a
-// few read for one card, and the rest said in a red line with Sign held for a
+// few read for one card and the rest said in a red line with Sign held for a
 // cancel; every key still named for a key that leaves the safe.
 jest.mock('multisig/network', () => {
   const base =
@@ -135,7 +135,7 @@ describe('cancel keys sent anywhere else', () => {
     expect(mockReads.vesting).toBe(1);
   });
 
-  test('forty keys: a few are read, and every key is still named in red', async () => {
+  test('forty keys: a few are read and every key is still named in red', async () => {
     const inspection = await inspectAction(keysTo(BOB, range(40), []), SAFE);
     expect(mockReads.vesting).toBeLessThanOrEqual(10);
     const said = red(inspection.checks)

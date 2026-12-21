@@ -738,7 +738,7 @@ const listIds = (actions: PendingAction[]) => {
 /** How many actions a check names one by one before it counts the rest. */
 const NAMED_AT_MOST = 12;
 
-/** The quorum a pending ChangeQuorum proposes, or null for any other action. */
+/** The quorum a pending ChangeQuorum proposes or null for any other action. */
 const proposedQuorum = (action: PendingAction): number | null => {
   if (action.name !== 'ChangeQuorum') return null;
   const field = action.data?.fields?.[0];
@@ -856,7 +856,7 @@ export const quorumLines = (
       );
     const more =
       together.length > NAMED_AT_MOST
-        ? `, and ${together.length - NAMED_AT_MOST} more`
+        ? ` and ${together.length - NAMED_AT_MOST} more`
         : '';
     lines.push({
       tone: 'bad',
@@ -926,7 +926,7 @@ const withSeatChecks = (
           (other) => !other.quorumReached && other.signerCount + 1 >= quorum
         );
         // With the other pending seat and quorum changes carried out too: the
-        // lowest quorum proposed, and the signatures other seats bring back
+        // lowest quorum proposed and the signatures other seats bring back
         // (X-0472b78b9b).
         let lowering: PendingAction | null = null;
         let lowest = quorum;
@@ -1324,7 +1324,7 @@ export const readActionByNumber = async (
   );
   // Without the full list, every number that is neither a card the page holds
   // nor known to be finished was not read: the page's own count can be 0 for a
-  // list it never had, or one it read whole but shows in part (F-d915e3eb40).
+  // list it never had or one it read whole but shows in part (F-d915e3eb40).
   let unread = olderUnread;
   if (!bulk) {
     const seen = new Set([actionId, ...known.map((other) => other.actionId)]);
@@ -1367,7 +1367,7 @@ const ENDPOINT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
 
 /**
  * The name the History shows for a transaction's function. Any sender chooses
- * the words at the start of its data, and the API passes them on, so a
+ * the words at the start of its data and the API passes them on, so a
  * stranger could write a sentence of their own in the safe's History
  * (X-4d5050a27e, 21 Dec 2026).
  */
@@ -1381,7 +1381,7 @@ const functionNameOf = (name: unknown) => {
 /**
  * The last transactions the safe took part in, newest first. `roles`, when
  * given, puts the failed carry-outs of the board and the proposers first in
- * line for the lookups: anyone can send a performAction that fails, and eight
+ * line for the lookups: anyone can send a performAction that fails and eight
  * of a stranger's used up the lookups ahead of a real one that paid
  * (F-551b86abaa, 21 Dec 2026). It is awaited only when there are more failed
  * carry-outs than lookups.
@@ -1405,7 +1405,7 @@ export const readHistory = async (
   }));
   // A failed carry-out may still have paid: its record says which kind it was
   // (FIN-TXB-07, FIN-TXB-08). Read through the cache; one that cannot be read
-  // is still shown as failed, and one past the lookups says it was not looked
+  // is still shown as failed and one past the lookups says it was not looked
   // up.
   let failed = entries.filter(
     ({ functionName, status }) =>

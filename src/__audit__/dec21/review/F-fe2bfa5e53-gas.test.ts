@@ -8,7 +8,7 @@
 // format character (U+202E turns the text after it around) and at most 200
 // characters. settleGas, which tries a transaction before the wallet is
 // asked, put the network's words into its GasError with only the spaces
-// collapsed, and explainWalletFailure shows a GasError's message as it is, so
+// collapsed and explainWalletFailure shows a GasError's message as it is, so
 // a contract's words reached the page raw and uncut.
 //
 // Expected: the same cleaning on the reason settleGas repeats, whether the

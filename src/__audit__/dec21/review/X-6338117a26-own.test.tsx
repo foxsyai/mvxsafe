@@ -8,7 +8,7 @@
  *   to store its new name: the name from the file stayed, without its mark.
  * - An own list that cannot be stored, beside a large book of names from
  *   before the list, was worked out and written again on every lookup.
- * - An import then stored no names, and the page said nothing about them.
+ * - An import then stored no names and the page said nothing about them.
  *
  * Expected: an address goes on the own list only once its name is stored;
  * the list is worked out once per stored names; the page says the names were

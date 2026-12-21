@@ -4,11 +4,11 @@
 // X-d49af1fcc2: verify.mjs takes an older signed release as the newest.
 //
 // Without a tag, verify.mjs reads release.json and its signature from
-// GitHub's releases/latest, and the release watch runs it that way every day.
-// Which release is "latest" is chosen by whoever can edit the releases, and
+// GitHub's releases/latest and the release watch runs it that way every day.
+// Which release is "latest" is chosen by whoever can edit the releases and
 // an older release is signed by the same key as a newer one. So someone who
 // can write both the site and the releases can roll the site back to an older
-// release, with flaws since fixed, mark that release latest, and the check
+// release, with flaws since fixed, mark that release latest and the check
 // says OK. The version is compared only when a tag is asked for.
 //
 // Correct behaviour: the clone's package.json says which version main has
@@ -19,7 +19,7 @@
 // The test runs verify.mjs and manifest.js as they are here, from a throwaway
 // clone whose package.json holds 1.0.2, with a stand-in for fetch that serves
 // GitHub's release files and the site from this folder. Nothing calls the
-// network, and every folder made here is removed again.
+// network and every folder made here is removed again.
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import {

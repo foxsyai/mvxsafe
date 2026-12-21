@@ -4,13 +4,13 @@
 // readHistory looks up what a failed carry-out did (FIN-TXB-08) for the first
 // eight failed performAction transactions among the last 25, the newest
 // first, whoever sent them. Anyone can send the safe performAction: it fails
-// at once for a sender with no role, costs a little gas, and is listed like a
+// at once for a sender with no role, costs a little gas and is listed like a
 // real one. Eight of those after a real carry-out that paid and then failed
-// use up the eight lookups, and the real one is shown as plain "failed": a
+// use up the eight lookups and the real one is shown as plain "failed": a
 // board can propose and sign the payment again.
 //
 // Expected: the carry-outs sent by the board and the proposers are looked up
-// first, and one that was not looked up says so.
+// first and one that was not looked up says so.
 jest.mock('multisig/network', () => ({
   ...jest.requireActual('multisig/network'),
   api: jest.fn()
@@ -89,7 +89,7 @@ describe('F-551b86abaa: strangers cannot use up the lookups of the History', () 
     );
   });
 
-  it("the board's own failed carry-out is looked up first, and says it paid", async () => {
+  it("the board's own failed carry-out is looked up first and says it paid", async () => {
     const entries = await readHistory(SAFE, Promise.resolve(roles));
     expect(entries.find((entry) => entry.txHash === REAL)?.failedAs).toBe(
       'delivered'

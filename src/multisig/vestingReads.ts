@@ -63,7 +63,7 @@ const CONTRACTS_SIDE_BY_SIDE = 2;
  * contracts: mvxvest's claim key reaches them (audit VBD-02). A wallet needs
  * no read; a contract that could not be read is not counted. More distinct
  * contracts than mvxvest takes in one batch are not read at all: the batch is
- * refused whatever they answer, and a proposal of a hundred of them put a
+ * refused whatever they answer and a proposal of a hundred of them put a
  * hundred reads ahead of every other card's checks. The others are read two
  * at a time (X-74268e8135, X-a729e30236, 21 Dec 2026).
  */
@@ -254,7 +254,7 @@ const KEYS_WINDOW = 10000;
 
 /**
  * How many keys have their vesting read without anyone asking. Anyone can send
- * a safe cancel keys of their own, and 1,000 of them were 2,000 views ahead of
+ * a safe cancel keys of their own and 1,000 of them were 2,000 views ahead of
  * every other read of the page (audit of 21 Dec 2026, F-153515b06a).
  */
 export const KEYS_READ_UNASKED = 20;
@@ -280,7 +280,7 @@ const withMore = (keys: HeldCancelKey[], more?: boolean): HeldCancelKeyList => {
   return list;
 };
 
-/** One key with its vesting, or with `unread` when that could not be read. */
+/** One key with its vesting or with `unread` when that could not be read. */
 const keyWithVesting = async (
   pin: VestingPin,
   key: HeldCancelKey
@@ -371,9 +371,9 @@ export const readHeldCancelKeys = async (
 
 /**
  * One cancel key named by its identifier, as the safe holds it: the
- * collection's, with a nonce, and held by the safe now. Null when the safe
+ * collection's, with a nonce and held by the safe now. Null when the safe
  * does not hold it; throws when that could not be read. Its vesting is left to
- * readVestingOfCancelKey. A key past the API's window of 10,000, or among
+ * readVestingOfCancelKey. A key past the API's window of 10,000 or among
  * thousands sent by strangers, can still be cancelled (F-84801e5b93).
  */
 export const readHeldCancelKey = async (

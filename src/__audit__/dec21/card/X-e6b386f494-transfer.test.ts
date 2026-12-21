@@ -6,13 +6,13 @@
 //
 // The fix said in a line when a call with a function goes to a wallet, where
 // no code runs it. It looked at the action's own receiver and name only: an
-// ESDTTransfer names the built-in, so a function after it went unsaid, and
+// ESDTTransfer names the built-in, so a function after it went unsaid and
 // ESDTNFTTransfer and MultiESDTNFTTransfer, which the safe runs on itself,
 // carry their real receiver in their arguments.
 //
 // Expected: the same line when the receiver the tokens go to is a wallet and
 // a function is named after the transfer; none when nothing is named after
-// it, or when the receiver is a contract.
+// it or when the receiver is a contract.
 jest.mock(
   'multisig/network',
   () => require('../../../multisig/tests/contractsMock').contractsNetworkMock

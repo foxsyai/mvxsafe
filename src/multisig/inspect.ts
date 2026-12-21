@@ -138,11 +138,11 @@ export const uncheckedAction = (): Inspection => ({
 /**
  * A source with no code. Carried out as it is, it fails; but a contract's
  * address follows from its deployer and nonce, so whoever controls that
- * deployer can put any code there after the signatures, and the upgrade or
+ * deployer can put any code there after the signatures and the upgrade or
  * deploy copies it. Held, not only red (audit of 21 Dec 2026, X-8945beec61).
  */
 const NO_SOURCE_CODE =
-  'The source holds no code. Carried out as it is now, this would fail after the signatures and use the action up; but whoever can deploy at that address can put any code there before it is carried out, and this would copy that code. Sign and Carry it out are held.';
+  'The source holds no code. Carried out as it is now, this would fail after the signatures and use the action up; but whoever can deploy at that address can put any code there before it is carried out and this would copy that code. Sign and Carry it out are held.';
 
 /**
  * Everything that decides whether an upgrade will do what it says, as a
@@ -678,7 +678,7 @@ export const selfCallChecks = (name: string, egld: bigint): Check[] => {
 };
 
 /**
- * The call after a token transfer as a node can split it at "@", or null when
+ * The call after a token transfer as a node can split it at "@" or null when
  * the transfer calls nothing after it (audit of 21 Dec 2026, F-9d54bfbae7).
  */
 const wireAfterTransfer = (
@@ -726,12 +726,12 @@ export const nestedBuiltInChecks = (
 const shownName = (name: string) => (ENDPOINT.test(name) ? name : quoted(name));
 
 /**
- * The function named after a token transfer with "@" in it, or a name no
+ * The function named after a token transfer with "@" in it or a name no
  * contract can have. The node builds the call after the transfer as that raw
- * name, "@" and hex arguments, and on the same-shard path splits it at "@"
+ * name, "@" and hex arguments and on the same-shard path splits it at "@"
  * again, so the call it makes is not the one the name shows (audit of 21 Dec
  * 2026, F-9d54bfbae7, X-0cb9bb7a81 and X-d24830a698). mvxsafe never proposes
- * either, and the card holds Sign, as it does for the action's own name.
+ * either and the card holds Sign, as it does for the action's own name.
  */
 export const nestedNameChecks = (name: string, args: Uint8Array[]): Check[] => {
   const wire = wireAfterTransfer(name, args);
@@ -742,7 +742,7 @@ export const nestedNameChecks = (name: string, args: Uint8Array[]): Check[] => {
       {
         tone: 'bad',
         text: wire.unreadable
-          ? `The function it names after the token transfer has "@" in it, followed by ${count} that no node can read. It would fail, or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+          ? `The function it names after the token transfer has "@" in it, followed by ${count} that no node can read. It would fail or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
           : `The function it names after the token transfer has "@" in it: a node can split it there and call ${shownName(textOf(wire.endpoint))} with ${count} hidden in the name, as the sentence above says, not the name shown. mvxsafe never proposes such a name. Sign and Carry it out are held.`
       }
     ];
@@ -805,7 +805,7 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
 
 /**
  * The account the tokens go to that ESDTNFTTransfer and MultiESDTNFTTransfer
- * carry in their arguments, or '' for any other call, or one that does not
+ * carry in their arguments or '' for any other call or one that does not
  * name it as an address.
  */
 const receiverInArgs = (called: string, args: Uint8Array[]): string => {
@@ -841,7 +841,7 @@ const walletCallChecks = (
   if (!named || Address.newFromBech32(receiver).isSmartContract()) return [];
   const paid =
     egld > 0n && receiver === to
-      ? `, and the ${formatUnits(egld, 18)} EGLD goes to that wallet`
+      ? ` and the ${formatUnits(egld, 18)} EGLD goes to that wallet`
       : '';
   return [
     {
@@ -853,9 +853,9 @@ const walletCallChecks = (
 
 /**
  * A function name no contract can have: mvxsafe's form refuses it, so it comes
- * from a proposer's own tool, and spaces, parentheses or dots in it can make
+ * from a proposer's own tool and spaces, parentheses or dots in it can make
  * the sentence read as another call (audit of 21 Dec 2026, F-af8e6d50ed and
- * X-e6b386f494). The card holds Sign. An empty name is a plain transfer, and
+ * X-e6b386f494). The card holds Sign. An empty name is a plain transfer and
  * a name with "@" in it has its own line.
  */
 export const functionNameChecks = (wire: WireCall): Check[] => {
@@ -1039,7 +1039,7 @@ export const inspectCall = async (
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.
   // Where a function runs, one that could not be read is red and held, as an
-  // upgrade's is, and the card offers to check it again (review of the merged
+  // upgrade's is and the card offers to check it again (review of the merged
   // fixes, 21 Dec 2026). Tokens with nothing after them, as Send token
   // proposes, run nothing there: a payment, as plain EGLD is (re-review).
   const afterSent = wireAfterTransfer(called, args);
@@ -1071,7 +1071,7 @@ export const inspectCall = async (
     } else if (!facts) {
       checks.push({
         tone: 'bad',
-        text: 'The contract it calls could not be read just now: whether it holds code, and who owns it, is not known. Check again before signing.'
+        text: 'The contract it calls could not be read just now: whether it holds code and who owns it is not known. Check again before signing.'
       });
       held = true;
       unread = true;
@@ -1080,11 +1080,11 @@ export const inspectCall = async (
     } else if (!facts.codeHash) {
       // The form refuses it (CallForm noCode). A contract's address follows
       // from its deployer and nonce, so code can be put there after the
-      // signatures, and the call then runs it (audit of 21 Dec 2026,
+      // signatures and the call then runs it (audit of 21 Dec 2026,
       // X-1a24c64c4c).
       checks.push({
         tone: 'bad',
-        text: `There is no contract at ${to}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out, and the call would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
+        text: `There is no contract at ${to}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out and the call would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
       });
       held = true;
     } else {
@@ -1100,7 +1100,7 @@ export const inspectCall = async (
   }
 
   // ESDTNFTTransfer and MultiESDTNFTTransfer, which the safe runs on itself,
-  // carry the account the tokens go to in their arguments, and a function
+  // carry the account the tokens go to in their arguments and a function
   // named after the tokens runs there: at an address with no code, whatever is
   // deployed there before this is carried out. Tokens with no function after
   // them are a payment, as plain EGLD to such an address is (review of the
@@ -1133,7 +1133,7 @@ export const inspectCall = async (
     } else if (!facts.codeHash) {
       checks.push({
         tone: 'bad',
-        text: `There is no contract at ${receiver}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out, and the function called after the tokens would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
+        text: `There is no contract at ${receiver}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out and the function called after the tokens would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
       });
       held = true;
     }

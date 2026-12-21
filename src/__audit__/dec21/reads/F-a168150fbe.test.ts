@@ -6,12 +6,12 @@
  *
  * The sentence of a MultiESDTNFTTransfer reads each token's decimals from the
  * API, one read per token (describe.ts). The API answers 404 for a token that
- * does not exist, and the queue remembered only answers that came back: every
+ * does not exist and the queue remembered only answers that came back: every
  * card, every Refresh within the cache's two minutes and every repeat of the
  * same identifier in one action asked again, at four reads a second.
  *
  * Expected, for the part that lives in network.ts: a 404 for a token or a
- * collection is remembered like an answer, for the same time, and dropped by
+ * collection is remembered like an answer, for the same time and dropped by
  * a Refresh; a 404 for anything else (a transaction not indexed yet, an
  * account being created) is asked again. The cap on reads per sentence
  * belongs in describe.ts and is not tested here.

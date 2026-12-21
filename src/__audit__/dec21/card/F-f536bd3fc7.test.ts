@@ -5,13 +5,13 @@
 // 32 bytes.
 //
 // describeArgument says a word of up to 8 bytes both as text and as a number
-// (UPG-03), but a longer word only as text, and every 32-byte value only as an
+// (UPG-03), but a longer word only as text and every 32-byte value only as an
 // address. The proposer chooses the bytes: an amount padded with zeros to 32
-// bytes reads "erd1qqq...", and the 9 bytes of "MaxAmount", about 1,427 at 18
+// bytes reads "erd1qqq..." and the 9 bytes of "MaxAmount", about 1,427 at 18
 // decimals, read as the word alone. A signer approving a withdrawal from a
 // contract the safe owns sees no number.
 //
-// Expected: the number is said next to a word of 9 to 31 bytes, and next to a
+// Expected: the number is said next to a word of 9 to 31 bytes and next to a
 // 32-byte value that is too small to be an address (a contract's address
 // starts with 8 zero bytes and 0500, a system contract's with 9 and 01), with
 // the text or the address kept as it was.
@@ -39,7 +39,7 @@ describe('controls: addresses stay addresses alone', () => {
     ['a contract', SAFE],
     ['a system contract', ESDT_SYSTEM_SC]
   ] as const) {
-    test(`${what} is its address, and nothing else`, () => {
+    test(`${what} is its address and nothing else`, () => {
       expect(describeArgument(key(address))).toBe(address);
     });
   }

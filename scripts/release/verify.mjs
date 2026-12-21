@@ -83,7 +83,7 @@ const main = async () => {
     process.exit(1);
   }
   console.log(`Signed release v${manifest.version}, commit ${manifest.commit}, published ${manifest.published}.`);
-  // Which release is "latest" is chosen by whoever can edit the releases, and an older release is signed as well
+  // Which release is "latest" is chosen by whoever can edit the releases and an older release is signed as well
   // as a newer one. This clone's package.json holds the version main has reached (release.mjs signs a tag only
   // when its package.json holds that version): a "latest" below it fails, a release asked for below it is named
   // (X-d49af1fcc2).
@@ -103,7 +103,7 @@ const main = async () => {
     if (!tag && !dir) {
       console.log(
         `FAILED: GitHub names v${manifest.version} as the newest release, older than v${floor} in this clone's ` +
-          `package.json. Newer releases may have been taken down or unmarked, or v${floor} is not published yet.`
+          `package.json. Newer releases may have been taken down or unmarked; v${floor} may also not be published yet.`
       );
       process.exit(1);
     }

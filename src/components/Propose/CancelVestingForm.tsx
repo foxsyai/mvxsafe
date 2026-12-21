@@ -37,7 +37,7 @@ import {
 //
 // Anyone can send the safe keys of their own, thousands of them, so the form
 // shows the keys as soon as they are listed, reads the first few vestings and
-// the others when asked, and takes a key by its identifier, past the list
+// the others when asked and takes a key by its identifier, past the list
 // (F-84801e5b93, 21 Dec 2026).
 
 export const CancelVestingForm = ({
@@ -51,7 +51,7 @@ export const CancelVestingForm = ({
 }: FormProps) => {
   const pin = pinnedMvxvest();
   const [keys, setKeys] = useState<HeldCancelKeyList | null>(null);
-  // Keys read on their own: one chosen before its turn, or named by identifier.
+  // Keys read on their own: one chosen before its turn or named by identifier.
   const [own, setOwn] = useState<Record<number, HeldCancelKey>>({});
   const [decimals, setDecimals] = useState<Record<string, number | null>>({});
   const [facts, setFacts] = useState<VestingFacts | null>(null);
@@ -102,7 +102,7 @@ export const CancelVestingForm = ({
       setReadError('');
       setListing(true);
       // "Read the keys again" means now, not the minute-old list in the cache.
-      // The key chosen goes too: one past the first ones comes back not read,
+      // The key chosen goes too: one past the first ones comes back not read
       // and nothing would read it (review of the merged fixes, 21 Dec 2026).
       if (fresh) {
         forget(safe);
@@ -208,7 +208,7 @@ export const CancelVestingForm = ({
   if (!pin) return null;
 
   // The list, with the keys read on their own in place of those not read;
-  // while there is no list (still read, or failed), the keys read on their
+  // while there is no list (still read or failed), the keys read on their
   // own, one named by its identifier among them.
   const shown: HeldCancelKey[] = keys
     ? [

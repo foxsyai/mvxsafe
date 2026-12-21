@@ -5,7 +5,7 @@
 //
 // The no-code line holds Sign only where a function runs at an address that
 // holds no code. A plain payment runs nothing there: plain EGLD with no
-// function, and tokens with nothing after them. A plain token payment to an
+// function and tokens with nothing after them. A plain token payment to an
 // account that could not be read is said in amber, not held.
 const mockFailing = new Set<string>();
 jest.mock('multisig/network', () => {

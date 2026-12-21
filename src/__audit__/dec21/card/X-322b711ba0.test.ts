@@ -5,16 +5,16 @@
 // the VM replaces a contract's code, is not among the built-ins.
 //
 // mx-chain-vm-go's execute sends a call to ContractsUpgradeFunctionName to
-// executeUpgrade, as it does upgradeContract (execution.go 970-972), and the
+// executeUpgrade, as it does upgradeContract (execution.go 970-972) and the
 // safe, owner of an upgradeable contract, passes the owner check. The card
 // knows only "upgradeContract": a proposal of upgrade(<code>, <metadata>) to a
 // contract the safe owns read "Call upgrade(0x..., ...) on erd1...", with no
-// line saying that the code changes, and the propose form did not refuse the
+// line saying that the code changes and the propose form did not refuse the
 // name. The value of the constant is not in the node sources read, so this
 // rests on the name the network runs in new code ("upgrade", wasmExports.ts).
 //
 // Expected: said and checked exactly as upgradeContract is, refused by the
-// form, red after a token transfer too, and Sign held.
+// form, red after a token transfer too and Sign held.
 jest.mock(
   'multisig/network',
   () => require('../../../multisig/tests/contractsMock').contractsNetworkMock
@@ -64,9 +64,9 @@ describe('control: upgradeContract', () => {
     expect(builtInRefusal('upgradeContract')).not.toBe('');
   });
 
-  // Held as upgrade is: mvxsafe proposes neither, and its upgrades go through
+  // Held as upgrade is: mvxsafe proposes neither and its upgrades go through
   // "Upgrade a contract", which copies the code from a source (21 Dec 2026).
-  test('a red line says the code is replaced, and Sign is held', async () => {
+  test('a red line says the code is replaced and Sign is held', async () => {
     const inspection = await inspectAction(
       call('upgradeContract', [CODE, METADATA]),
       SAFE
@@ -87,7 +87,7 @@ describe('X-322b711ba0: upgrade', () => {
     ).toMatch(/^Replace the code of the contract /);
   });
 
-  test('a red line says the code is replaced, and Sign is held', async () => {
+  test('a red line says the code is replaced and Sign is held', async () => {
     const inspection = await inspectAction(
       call('upgrade', [CODE, METADATA]),
       SAFE

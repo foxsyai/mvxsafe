@@ -16,7 +16,7 @@
 //
 // The test runs the lines of deploy.sh that check the live version, as they
 // are written there, in bash with deploy.sh's options and a stand-in for curl
-// that answers what the case asks. Nothing calls the network, and every
+// that answers what the case asks. Nothing calls the network and every
 // folder made here is removed again.
 import { spawnSync } from 'node:child_process';
 import {
@@ -76,7 +76,7 @@ const deployCheck = (live: string) => {
   }
 };
 
-// Any C0 control but the newline, DEL, and any C1 control.
+// Any C0 control but the newline, DEL and any C1 control.
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
 describe('X-ae65b3ec06: deploy.sh never prints control characters from the site', () => {

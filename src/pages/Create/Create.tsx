@@ -39,7 +39,7 @@ export const Create = () => {
   // belongs to the session that filled it: a sign-in that is refused, ended
   // or replaced takes its address back out, unless the visitor has changed
   // the row since. A wallet's address is in the store before its sign-in is
-  // proven, and a refused one stayed on the board of the safe (X-35d9f41975,
+  // proven and a refused one stayed on the board of the safe (X-35d9f41975,
   // 21 Dec 2026).
   const filled = useRef('');
   useEffect(() => {

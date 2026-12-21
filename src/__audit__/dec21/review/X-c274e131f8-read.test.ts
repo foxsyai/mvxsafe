@@ -5,7 +5,7 @@
 // 21 Dec 2026).
 //
 // "Check again" and a transaction of this tab let go of the cached reads of
-// the safe and of an upgrade's target and source, and of nothing else. A
+// the safe and of an upgrade's target and source and of nothing else. A
 // deploy's source and the contract a call goes to are read through the same
 // two-minute cache, so a card checked again said what it had read before.
 //

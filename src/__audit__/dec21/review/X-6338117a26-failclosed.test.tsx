@@ -1,7 +1,7 @@
 /**
  * X-6338117a26, a mark that is lost (review of the merged fixes, 21 Dec 2026).
  *
- * An imported name is marked "imported" wherever it is shown, and labelInUse
+ * An imported name is marked "imported" wherever it is shown and labelInUse
  * does not count it as the visitor's own. The mark was a second write after
  * the names, its failure swallowed: a file large enough to fill the storage
  * kept the names and lost the marks, so every name in it read as the
@@ -9,7 +9,7 @@
  * file fits the storage, its marks beside it do not (BRW-04).
  *
  * Expected: the mark fails closed. The addresses whose name the visitor saved
- * are kept instead, a short list, and every other name reads as imported, so
+ * are kept instead, a short list and every other name reads as imported, so
  * a write that is lost shows "imported", the safe side. Names stored before
  * this change are the visitor's own unless the old marks list them.
  */
@@ -30,7 +30,7 @@ const NAMES_KEY = 'mvxsafe.labels';
 const OLD_MARKS_KEY = 'mvxsafe.importedLabels';
 const OWN_KEY = 'mvxsafe.ownLabels';
 
-// After a write of `refuseAfter` every write is refused, and a write of
+// After a write of `refuseAfter` every write is refused and a write of
 // `refusedKey` always is: a storage that fills up.
 let failing = false;
 let refuseAfter = '';

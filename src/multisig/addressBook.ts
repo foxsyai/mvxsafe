@@ -22,7 +22,7 @@ const ADDRESS = /^erd1[02-9ac-hj-np-z]{58}$/;
 // imports one gets it as it was written (open since 7 Oct, closed 11 Oct):
 // - characters that take no space or turn the text around: controls, format
 //   characters (zero-width, direction marks and overrides) and the blank
-//   letters used to fake an empty name, and every other code point Unicode
+//   letters used to fake an empty name and every other code point Unicode
 //   says to draw as nothing (Default_Ignorable_Code_Point): the variation
 //   selectors and the combining grapheme joiner made "Alice" and a copy of it
 //   two different names (F-fd1a7cf494, 21 Dec 2026);
@@ -43,7 +43,7 @@ export const safeLabel = (raw: unknown, max = 40): string => {
   if (typeof raw !== 'string') return '';
   // NFKC folds wide and other compatibility lookalikes into ordinary letters.
   // Again once the invisible characters are out: one of them between a letter
-  // and its accent kept the two apart through the first pass, and the name
+  // and its accent kept the two apart through the first pass and the name
   // read the same as the one-letter spelling but compared as another.
   const text = raw
     .normalize('NFKC')
@@ -121,7 +121,7 @@ export const getLabels = (): Labels => read();
 // 2026). Kept this way round so that the mark fails closed: a write that is
 // lost leaves a name marked imported, never a name from a file read as the
 // visitor's own. A list of the imported names, written after them, was lost
-// when a large file filled the storage, and every name in it read as the
+// when a large file filled the storage and every name in it read as the
 // visitor's (review of the merged fixes, 21 Dec 2026). Kept apart from the
 // names, so the export file and every reader of the names stay as they were;
 // parsed once per stored text, like the names (BRW-04).
@@ -167,9 +167,9 @@ const writeOwn = (set: Set<string>): boolean => {
 /**
  * The stored set, shared: not to be changed in place. Before there is one,
  * every name already stored is the visitor's own unless the old list of
- * imported names has it; that set is stored, and the old list removed.
+ * imported names has it; that set is stored and the old list removed.
  */
-/** Stores the set worked out first, and drops the old list once it is. */
+/** Stores the set worked out first and drops the old list once it is. */
 const storeSeed = (seeded: Set<string>): boolean => {
   if (!writeOwn(seeded)) return false;
   seed = null;
@@ -212,7 +212,7 @@ const ownSet = (): Set<string> => {
 };
 
 /**
- * The stored set, or null when there is none and it cannot be stored. Names
+ * The stored set or null when there is none and it cannot be stored. Names
  * from a file are stored only beside a stored set: without one, the next read
  * would take every name there for the visitor's own.
  */
@@ -244,10 +244,10 @@ const nameKey = (name: string) =>
 const LABEL_LENGTH = 40;
 
 /**
- * The name, or the name marked "(imported)", "(imported 2)" and so on: the
+ * The name or the name marked "(imported)", "(imported 2)" and so on: the
  * first that is not taken. `nextAttempt` remembers, per mark length and per
  * the first characters the mark is put on, the next mark worth trying: every
- * one before it is taken, and taken only grows (X-c1db54d32a).
+ * one before it is taken and taken only grows (X-c1db54d32a).
  */
 const freeName = (
   wanted: string,
@@ -339,7 +339,7 @@ export const setLabel = (address: string, label: string): string => {
  * is marked "(imported)", as a safe's name is (RED-05); without it two
  * addresses read the same on the page (FIN-WEB-03, 5 Dec 2026). A name the
  * visitor gave an address is never replaced. The names of the saved safes
- * (`alsoTaken`) count as in use too, and every name added reads as imported
+ * (`alsoTaken`) count as in use too and every name added reads as imported
  * until the visitor saves it (X-6338117a26, 21 Dec 2026): only the visitor's
  * own are listed, so nothing is written for a name from a file but the name.
  *
@@ -353,7 +353,7 @@ export const mergeLabels = (
 ): { added: number; marked: number; notStored?: number } => {
   const fresh = clean(incoming);
   const labels = read();
-  // Without a stored own list no name is stored, and the import says so
+  // Without a stored own list no name is stored and the import says so
   // (re-review of the merged fixes, 21 Dec 2026).
   const notStored = Object.keys(fresh).filter(
     (address) => !Object.prototype.hasOwnProperty.call(labels, address)
@@ -380,7 +380,7 @@ export const mergeLabels = (
     added++;
   }
   // An address the visitor once named, whose name is gone, is not theirs to
-  // name any more: taken off first, or nothing is stored.
+  // name any more: taken off first or nothing is stored.
   if (own.size !== stored.size && !writeOwn(own)) return refused();
   write(labels);
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));

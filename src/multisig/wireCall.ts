@@ -64,9 +64,9 @@ export const wireCall = (
 /**
  * The call a token transfer makes after it, if any, as it is stored: the
  * function ESDTTransfer names in its third argument, ESDTNFTTransfer in its
- * fifth, MultiESDTNFTTransfer after its tokens, and the arguments that follow.
+ * fifth, MultiESDTNFTTransfer after its tokens and the arguments that follow.
  *
- * The node builds that call as the raw name, "@" and each argument in hex, and
+ * The node builds that call as the raw name, "@" and each argument in hex and
  * on the same-shard path splits it at "@" again (mx-chain-vm-go,
  * isSCExecutionAfterBuiltInFunc), so it goes through wireCall like the
  * action's own name (audit of 21 Dec 2026, F-9d54bfbae7 and X-0cb9bb7a81).

@@ -8,13 +8,13 @@
  * Quorum 3, board Alice, Bob, Carol. #1 pays out and holds Carol's signature
  * and Dave's, given before Dave left the board: one valid signature. #2 gives
  * Dave a seat again, #3 lowers the quorum to 2. The card of #3 compared #1's
- * one signature of today with 2, and named nothing; the card of #2 compared
- * two signatures with the quorum of today, 3, and was amber. Both carried out,
+ * one signature of today with 2 and named nothing; the card of #2 compared
+ * two signatures with the quorum of today, 3 and was amber. Both carried out,
  * #1 has 2 of 2 and anyone with a role can carry it out at once. Two pending
  * AddBoardMember that each bring back a signature on the same action were
  * missed the same way.
  *
- * Expected: each card counts the other pending seat and quorum changes too,
+ * Expected: each card counts the other pending seat and quorum changes too
  * and says in red, naming them, when together they make an action ready.
  */
 jest.mock(

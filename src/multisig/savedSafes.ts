@@ -15,7 +15,7 @@ export const MAX_SAFES = 500;
 /**
  * Room for a full list of safes and some 50,000 names: a bigger file is
  * refused before it is parsed, which froze the tab (X-c1db54d32a, 21 Dec
- * 2026). In characters, and in bytes for the file picker.
+ * 2026). In characters and in bytes for the file picker.
  */
 export const MAX_IMPORT_SIZE = 5_000_000;
 
@@ -193,7 +193,7 @@ export const importSafes = (
     added++;
   }
   // A name already on a safe is in use too, a safe of this same file
-  // included (X-6338117a26, 21 Dec 2026, and the review of the merged
+  // included (X-6338117a26, 21 Dec 2026 and the review of the merged
   // fixes).
   const names = mergeLabels(
     parsed?.labels,

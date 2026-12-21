@@ -2,7 +2,7 @@
  * X-6338117a26, the import marks (review of the merged fixes, 21 Dec 2026).
  *
  * A name that came from an import file is marked "imported" wherever it is
- * shown, and labelInUse does not count it as the visitor's own. Two gaps:
+ * shown and labelInUse does not count it as the visitor's own. Two gaps:
  *
  * - importSafes merged the names before the file's own safes were added, so a
  *   name equal to a safe's name in the same file went in unmarked.

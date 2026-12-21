@@ -1,6 +1,6 @@
 // F-551b86abaa (audit of 21 Dec 2026), on the page: a failed carry-out that
 // was not looked up says so, the page hands the board and the proposers to
-// readHistory so theirs are looked up first, and the History says it holds
+// readHistory so theirs are looked up first and the History says it holds
 // the last 25 transactions only.
 import '../../display/restoreSetImmediate';
 import '@testing-library/jest-dom';
@@ -110,7 +110,7 @@ const rowOf = async (hash: string) => {
   return link.closest('tr') as HTMLElement;
 };
 
-test('a failed carry-out that was not looked up says so, and what to check', async () => {
+test('a failed carry-out that was not looked up says so and what to check', async () => {
   open();
   const skipped = await rowOf(SKIPPED);
   expect(skipped).toHaveTextContent(/not looked up/);

@@ -9,11 +9,11 @@
  * beneficiaries, whether it is payable by contracts (VBD-02):
  * readPayableContracts asked for all of them with Promise.all. A proposal can
  * hold about 120 entries, so a page of such cards put thousands of reads ahead
- * of every other card's checks, and mvxvest refuses a batch of more than 49
+ * of every other card's checks and mvxvest refuses a batch of more than 49
  * anyway, which the card says only after the reads.
  *
  * Expected: more distinct contracts than mvxvest takes in one batch are not
- * read at all (the batch is refused whatever they answer), and the others are
+ * read at all (the batch is refused whatever they answer) and the others are
  * read two at a time.
  */
 jest.mock('multisig/network', () => {

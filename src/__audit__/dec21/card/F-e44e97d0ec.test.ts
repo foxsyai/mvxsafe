@@ -9,7 +9,7 @@
 // Carried out like this, it would use the action up." The message is the
 // contract's own text, only its spaces squeezed (gas.js reasonOf): no
 // visible(), no end and no limit. A contract written by the proposer can make
-// it as long as it likes, add sentences of its own that read as mvxsafe's, or
+// it as long as it likes, add sentences of its own that read as mvxsafe's or
 // reorder the line with a right-to-left override.
 //
 // Expected: the message written through visible(), cut to a bounded length

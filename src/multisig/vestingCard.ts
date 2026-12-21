@@ -106,7 +106,7 @@ export interface VestingInspection {
 
 const when = utcMinute;
 
-// The token as visible() writes it: a proposer chooses its bytes, and a
+// The token as visible() writes it: a proposer chooses its bytes and a
 // right-to-left override in it would reorder a line mvxsafe writes (audit of
 // 21 Dec 2026, X-22fbcc9765).
 const amountIn = (raw: bigint, token: string, decimals: number | null) =>
@@ -117,9 +117,9 @@ const amountIn = (raw: bigint, token: string, decimals: number | null) =>
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
 
 /**
- * The most mvxvest keys one card reads. mvxsafe proposes one key at a time,
+ * The most mvxvest keys one card reads. mvxsafe proposes one key at a time
  * and an action has room for hundreds: each read goes through the one paced
- * queue the page shares, and the page waits for its checks (audit of 21 Dec
+ * queue the page shares and the page waits for its checks (audit of 21 Dec
  * 2026, X-2d047bf3fb, X-590f45ce28 and X-2d2a9b8e2e).
  */
 const KEYS_READ_LIMIT = 10;
@@ -657,7 +657,7 @@ const inspectCancel = async (
         )
       );
   const seen = new Set<string>();
-  // Past KEYS_READ_LIMIT, a key is counted, not read: said below, and held.
+  // Past KEYS_READ_LIMIT, a key is counted, not read: said below and held.
   let readKeys = 0;
   let unread = 0;
   for (const key of call.keys as Payment[]) {
@@ -764,7 +764,7 @@ const inspectCancel = async (
   if (unread > 0)
     checks.push(
       bad(
-        `It sends ${seen.size} different keys, where mvxsafe proposes one at a time; a card reads at most ${KEYS_READ_LIMIT} of mvxvest's cancel keys. The other ${unread} were not read: whether the safe holds them, and what cancelling them pays back, is not shown. Do not sign it. Sign and Carry it out are held.`
+        `It sends ${seen.size} different keys, where mvxsafe proposes one at a time; a card reads at most ${KEYS_READ_LIMIT} of mvxvest's cancel keys. The other ${unread} were not read: whether the safe holds them and what cancelling them pays back is not shown. Do not sign it. Sign and Carry it out are held.`
       )
     );
 
@@ -900,7 +900,7 @@ export const keyLeavingChecks = async ({
   const cancelsOnMvxvest = receiver === pin.address && after === 'cancel';
   const where = `to ${receiver}${after ? `, calling ${plainOrQuoted(after)} there,` : ''}`;
   const checks: Check[] = [];
-  // Each key said once, and at most KEYS_READ_LIMIT vestings read for a
+  // Each key said once and at most KEYS_READ_LIMIT vestings read for a
   // card; a key past them is said without its vesting (X-2d2a9b8e2e).
   const said = new Set<string>();
   let reads = 0;

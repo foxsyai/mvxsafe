@@ -3,9 +3,9 @@
  * stopped at the limit.
  *
  * Past MAX_TOKENS a stranger's tokens can push the real one out of what was
- * read, and the card then shows another token, or none, with nothing to say
+ * read and the card then shows another token or none, with nothing to say
  * that some were not read. The safe's page says so (FND-03); the card did
- * not, and a card kept for the session lost the count too.
+ * not and a card kept for the session lost the count too.
  *
  * Run, from the app folder: npx jest src/__audit__/dec21/web/X-7cda0ba60d-card.test.tsx
  */

@@ -11,12 +11,12 @@
 // at once because the outer name "ESDTTransfer" has no "@", nestedBuiltInChecks
 // compared the whole "ChangeOwnerAddress@<hex>" with the built-ins and found
 // none, no line was red and Sign was not held. The node builds the call after
-// the transfer as that raw name, "@" and hex arguments, and on the same-shard
+// the transfer as that raw name, "@" and hex arguments and on the same-shard
 // path splits it at "@" again (mx-chain-vm-go execution.go,
 // isSCExecutionAfterBuiltInFunc; see .audit/2026-12-21/node-at-fact.md).
 //
 // Expected: the sentence shows the name between quotes AND the call a node can
-// split it into, ends with the "do not sign" warning, and a red line holds
+// split it into, ends with the "do not sign" warning and a red line holds
 // Sign; a built-in named by the split part gets its red line too. The same for
 // a name after the transfer that no contract can have, with no "@" in it.
 jest.mock(
@@ -159,7 +159,7 @@ describe('a "@" in the function called after a token transfer', () => {
 });
 
 describe('a name after the transfer that no contract can have', () => {
-  test('is quoted, said do not sign, and holds Sign', async () => {
+  test('is quoted, said do not sign and holds Sign', async () => {
     const action = esdtTransfer('deposit() then');
     const sentence = await describeAction(action, SAFE);
     expect(sentence).toContain('"deposit() then"');

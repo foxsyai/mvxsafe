@@ -225,7 +225,7 @@ interface LateWords {
 }
 
 /**
- * A failed session's title. The app's own words lead, and the network's
+ * A failed session's title. The app's own words lead and the network's
  * reason follows: a called contract's words never stand alone as the title
  * (FIN-TXB-03). Then what a failed carry-out means for the safe (FIN-TXB-07).
  */
@@ -257,7 +257,7 @@ export const createSettler = ({
   // The status mvxsafe gave each session it settled or took back.
   const written = new Map<string, TransactionBatchStatusesEnum>();
   // A failed carry-out settled before its record said what it did: the record
-  // is still looked for, and the toast is told when it comes (F-7a27aa6182).
+  // is still looked for and the toast is told when it comes (F-7a27aa6182).
   const late = new Map<string, LateWords>();
 
   const write = (sessionId: string, status: TransactionBatchStatusesEnum) => {
@@ -266,7 +266,7 @@ export const createSettler = ({
   };
 
   // A finished toast closes itself after five seconds: one that said "timed
-  // out" may be gone by now, and the answer that corrects it is shown again.
+  // out" may be gone by now and the answer that corrects it is shown again.
   const showAgain = (sessionId: string) => {
     const shown = store
       .getState()
@@ -440,7 +440,7 @@ export const createSettler = ({
         entry.errorMessage,
         FAILED_PERFORM_WORDS[kind]
       );
-      // Its status stays failed: only the words change, and no callback runs
+      // Its status stays failed: only the words change and no callback runs
       // a second time.
       written.set(sessionId, fail);
       updateSessionStatus({ sessionId, status: fail, errorMessage: title });
