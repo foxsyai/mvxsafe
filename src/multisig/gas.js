@@ -250,7 +250,8 @@ const reasonOf = (error) =>
  * toast's (shownReason). What kind of failure it is reads the words whole
  * (review of the merged fixes, 21 Dec 2026).
  */
-const shownReasonOf = (error) => shownReason(reasonOf(error)) ?? 'no reason given';
+const shownReasonOf = (error) =>
+  shownReason(reasonOf(error)) ?? 'no reason given';
 
 /**
  * True when the network answered and refused, as opposed to not answering.
