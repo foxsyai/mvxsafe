@@ -14,12 +14,12 @@
 //      and hidden characters are said out loud, never smoothed over.
 
 import { Address } from '@multiversx/sdk-core';
-import { codeHashOf } from './legacyCalls';
+import { codeHashOf, ENDPOINT } from './legacyCalls';
 import { api, networkName } from './network';
 import { textOf } from './text';
 import { u64Of } from './u64';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
-import { wireCall } from './wireCall';
+import { callAfterTransfer, wireCall } from './wireCall';
 
 const DO_NOT_SIGN = 'Do not sign without checking it in the explorer.';
 
@@ -81,6 +81,23 @@ export const visible = (text: string): string =>
       `[U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`
   );
 
+/**
+ * Text a proposer chose, as visible() writes it, between double quotes, with
+ * every quote and backslash inside escaped: it cannot close the quotes and
+ * pass for the rest of the sentence (audit of 21 Dec 2026, F-af8e6d50ed).
+ */
+export const quoted = (text: string): string =>
+  `"${visible(text).replace(/["\\]/g, (char) => `\\${char}`)}"`;
+
+/**
+ * A name a proposer chose, as a sentence or a red line shows it: bare when it
+ * is a plain name (letters, digits and "_", as a function's), quoted()
+ * otherwise, so spaces, commas or quotes in it cannot read as more of the
+ * sentence (review of the merged fixes, 21 Dec 2026).
+ */
+export const plainOrQuoted = (text: string): string =>
+  ENDPOINT.test(text) ? text : quoted(text);
+
 const decodeText = (bytes: Uint8Array) => textOf(bytes);
 
 // --- amounts -----------------------------------------------------------------
@@ -104,7 +121,7 @@ const groupDigits = (raw: bigint) =>
 // --- tokens ------------------------------------------------------------------
 
 /** TICKER-abcdef: 3 to 10 capitals or digits, a dash, six lowercase hex digits. */
-const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
+export const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
 
 export interface TokenMeta {
   /** Null when the API could not say, in which case no amount is formatted. */
@@ -154,7 +171,7 @@ const tokenAmount = async (
   const shown = visible(identifier);
   const withNonce = nonce > 0n ? ` nonce ${nonce}` : '';
   if (!TOKEN_ID.test(identifier)) {
-    return `${groupDigits(amount)} base units of "${shown}"${withNonce}, which is not a valid token identifier`;
+    return `${groupDigits(amount)} base units of ${quoted(identifier)}${withNonce}, which is not a valid token identifier`;
   }
   const { decimals } = await readTokenMeta(identifier, nonce > 0n);
   if (decimals === null) {
@@ -163,10 +180,62 @@ const tokenAmount = async (
   return `${formatUnits(amount, decimals)} ${shown}${withNonce}`;
 };
 
+/**
+ * The most tokens one sentence reads the decimals of. An action has room for
+ * hundreds of identifiers and each read goes through the one paced queue the
+ * pending list waits on (audit of 21 Dec 2026, F-a168150fbe). mvxsafe never
+ * proposes more than two in one transfer.
+ */
+export const TOKEN_READS_LIMIT = 10;
+
+/** A token named past TOKEN_READS_LIMIT: its amount in base units, with no read. */
+const tokenAmountUnread = (
+  identifierBytes: Uint8Array,
+  amount: bigint,
+  nonce = 0n
+) => {
+  const identifier = decodeText(identifierBytes);
+  const withNonce = nonce > 0n ? ` nonce ${nonce}` : '';
+  return TOKEN_ID.test(identifier)
+    ? `${groupDigits(amount)} base units of ${visible(identifier)}${withNonce}`
+    : `${groupDigits(amount)} base units of ${quoted(identifier)}${withNonce}, which is not a valid token identifier`;
+};
+
+/**
+ * How many tokens of a MultiESDTNFTTransfer the safe runs on itself are past
+ * TOKEN_READS_LIMIT, so that their decimals are not read: 0 for any other
+ * call or one whose tokens cannot be read out of it.
+ */
+export const unreadTokensOf = (name: string, args: Uint8Array[]): number => {
+  if (name !== 'MultiESDTNFTTransfer' || args.length < 2) return 0;
+  const count = Number(u64Of(args[1]));
+  if (!Number.isInteger(count) || count < 1 || args.length < 2 + count * 3)
+    return 0;
+  return Math.max(0, count - TOKEN_READS_LIMIT);
+};
+
 // --- arguments ---------------------------------------------------------------
 
 /** From 0.001 EGLD up, a number is also read as an amount of EGLD. */
 const READ_AS_EGLD_FROM = 10n ** 15n;
+
+/** "the number 1,000,000,000,000,000,000, 1 EGLD at 18 decimals" */
+const numberReading = (bytes: Uint8Array): string => {
+  const value = bytesToBigInt(bytes);
+  const asEgld =
+    value >= READ_AS_EGLD_FROM
+      ? `, ${formatUnits(value, 18)} EGLD at 18 decimals`
+      : '';
+  return `the number ${groupDigits(value)}${asEgld}`;
+};
+
+/**
+ * Bytes of a 32-byte value past its leading zeros, up to which it is also read
+ * as a number. A contract's address has 8 zero bytes and then 0500 (24 left),
+ * a system contract's 9 and then 01 (23 left), a wallet's next to none: none
+ * of them is that short and any amount a token can have is.
+ */
+const ADDRESS_ALSO_A_NUMBER_UP_TO = 22;
 
 /**
  * One argument of a call, as readably as it can be told apart: 32 bytes are an
@@ -179,24 +248,29 @@ const READ_AS_EGLD_FROM = 10n ** 15n;
  */
 export const describeArgument = (bytes: Uint8Array): string => {
   if (bytes.length === 0) return '0';
-  if (bytes.length === 32) return new Address(bytes).toBech32();
+  if (bytes.length === 32) {
+    // An amount padded with zeros to 32 bytes is also an address, of no one:
+    // both are said (audit of 21 Dec 2026, F-f536bd3fc7).
+    const address = new Address(bytes).toBech32();
+    const first = bytes.findIndex((byte) => byte !== 0);
+    const significant = first < 0 ? 0 : bytes.length - first;
+    return significant <= ADDRESS_ALSO_A_NUMBER_UP_TO
+      ? `${address} [or ${numberReading(bytes)}]`
+      : address;
+  }
   const text = decodeText(bytes);
   // One byte is a number far more often than a one-letter word: setTokenFee(100)
   // travels as 0x64, which is also "d" (mvxvest v2, 14 Oct 2026). Both are said.
   if (bytes.length === 1 && /^[A-Za-z]$/.test(text))
     return `${bytes[0]} [or the text "${text}"]`;
   if (/^[A-Za-z][A-Za-z0-9_.\-]*$/.test(text)) {
-    // Up to 8 bytes, a word is just as likely an integer, the size of a u64 or
-    // a small amount: "disabled" is also 7,235,441,138,447,705,444, a fee of
-    // 7.2 EGLD (audit UPG-03, 14 Oct 2026). Both are said. Longer words (role
-    // names, identifiers) are far more likely text and stay text.
-    if (bytes.length > 8) return text;
-    const value = bytesToBigInt(bytes);
-    const asEgld =
-      value >= READ_AS_EGLD_FROM
-        ? `, ${formatUnits(value, 18)} EGLD at 18 decimals`
-        : '';
-    return `${text} [or the number ${groupDigits(value)}${asEgld}]`;
+    // A word is just as likely an integer: "disabled" is also
+    // 7,235,441,138,447,705,444, a fee of 7.2 EGLD (audit UPG-03, 14 Oct
+    // 2026) and "MaxAmount" about 1,427 EGLD. The proposer chooses the bytes,
+    // so a longer word is no safer: both are said, whatever its length (audit
+    // of 21 Dec 2026, F-f536bd3fc7). Past 32 bytes no amount fits: text.
+    if (bytes.length > 32) return text;
+    return `${text} [or ${numberReading(bytes)}]`;
   }
   if (bytes.length <= 32) {
     const value = bytesToBigInt(bytes);
@@ -261,8 +335,53 @@ export const metadataChanges = (
     ([flag, words]) => `${to[flag] ? 'becomes' : 'stops being'} ${words}`
   );
 
-const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) =>
-  `${visible(decodeText(endpoint))}(${args.map(describeArgument).join(', ')})`;
+/**
+ * A function and its arguments, "setFee(100)". A name no contract can have is
+ * written between quotes: bare, a name with spaces, parentheses or dots could
+ * read as more of the sentence (audit of 21 Dec 2026, F-af8e6d50ed).
+ */
+const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) => {
+  const name = decodeText(endpoint);
+  const shown = !name || ENDPOINT.test(name) ? name : quoted(name);
+  return `${shown}(${args.map(describeArgument).join(', ')})`;
+};
+
+/**
+ * ", then call deposit() there": the function a token transfer calls after it.
+ * A name with "@" in it is said as written AND as a node can split it, for on
+ * the same-shard path the node builds that call as the raw name, "@" and hex
+ * arguments and splits it at "@" again; such a name or one no contract can
+ * have, is `odd` and the sentence ends with the do-not-sign warning (audit of
+ * 21 Dec 2026, F-9d54bfbae7 and X-d24830a698).
+ */
+const thenCall = (
+  name: string,
+  args: Uint8Array[]
+): { text: string; odd: boolean } => {
+  const after = callAfterTransfer(name, args);
+  if (!after) return { text: '', odd: false };
+  const said = `, then call ${describeCallOf(after.endpoint, after.args)} there`;
+  const called = decodeText(after.endpoint);
+  if (!called || ENDPOINT.test(called)) return { text: said, odd: false };
+  const wire = wireCall(after.endpoint, after.args);
+  const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+  const why =
+    wire.carried === 0
+      ? ', a function name no contract can have'
+      : wire.unreadable
+        ? `. That function name has "@" in it, followed by ${count} that no node can read`
+        : `. That function name has "@" in it: a node can split it there and read the call as ${describeCallOf(wire.endpoint, wire.args)}, with ${count} hidden in the name`;
+  return {
+    text: `${said}${why}. mvxsafe never proposes such a name`,
+    odd: true
+  };
+};
+
+/** What follows a token transfer: an odd call after it ends with the do-not-sign warning. */
+const endOf = (then: { text: string; odd: boolean }, alsoEgld: string) =>
+  then.odd
+    ? `${alsoEgld}${then.text}. ${DO_NOT_SIGN}`
+    : `${then.text}${alsoEgld}`;
 
 // --- calls -------------------------------------------------------------------
 
@@ -282,10 +401,14 @@ const readCall = (data: any): CallData => ({
   )
 });
 
-/** Built-in token functions the safe runs on ITSELF, with the real recipient inside. */
+/**
+ * Built-in token functions the safe runs on ITSELF, with the real recipient
+ * inside, `alsoEgld` after what they send.
+ */
 const describeOnItself = async (
   name: string,
-  args: Uint8Array[]
+  args: Uint8Array[],
+  alsoEgld: string
 ): Promise<string | null> => {
   switch (name) {
     case 'ESDTNFTTransfer': {
@@ -296,11 +419,8 @@ const describeOnItself = async (
         bytesToBigInt(args[2]),
         u64Of(args[1])
       );
-      const then =
-        args.length > 4
-          ? `, then call ${describeCallOf(args[4], args.slice(5))} there`
-          : '';
-      return `Send ${what} to ${new Address(args[3]).toBech32()}${then}`;
+      const then = thenCall(name, args);
+      return `Send ${what} to ${new Address(args[3]).toBech32()}${endOf(then, alsoEgld)}`;
     }
     case 'MultiESDTNFTTransfer': {
       // receiver, count, count times (token, nonce, amount), then optionally a call
@@ -312,22 +432,26 @@ const describeOnItself = async (
       for (let at = 0; at < count; at++) {
         const [token, nonce, amount] = args.slice(2 + at * 3, 5 + at * 3);
         parts.push(
-          await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
+          at < TOKEN_READS_LIMIT
+            ? await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
+            : tokenAmountUnread(token, bytesToBigInt(amount), u64Of(nonce))
         );
       }
-      const rest = args.slice(2 + count * 3);
-      const then =
-        rest.length > 0
-          ? `, then call ${describeCallOf(rest[0], rest.slice(1))} there`
-          : '';
-      return `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${then}`;
+      const then = thenCall(name, args);
+      const unread = unreadTokensOf(name, args);
+      const sent = `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${endOf(then, alsoEgld)}`;
+      // Past the limit, the tokens are named but their decimals not read: the
+      // amounts are in base units and the card holds Sign (F-a168150fbe).
+      return unread > 0
+        ? `${sent.endsWith(DO_NOT_SIGN) ? sent.slice(0, -DO_NOT_SIGN.length).trimEnd().replace(/\.$/, '') : sent}. It sends ${count} tokens; the decimals of the last ${unread} were not read, so their amounts are in base units. mvxsafe never proposes that many. ${DO_NOT_SIGN}`
+        : sent;
     }
     case 'ESDTLocalMint':
       if (args.length !== 2) return null;
-      return `Mint ${await tokenAmount(args[0], bytesToBigInt(args[1]))} into this safe`;
+      return `Mint ${await tokenAmount(args[0], bytesToBigInt(args[1]))} into this safe${alsoEgld}`;
     case 'ESDTLocalBurn':
       if (args.length !== 2) return null;
-      return `Burn ${await tokenAmount(args[0], bytesToBigInt(args[1]))} from this safe`;
+      return `Burn ${await tokenAmount(args[0], bytesToBigInt(args[1]))} from this safe${alsoEgld}`;
     default:
       return null;
   }
@@ -408,7 +532,7 @@ const describeControlChanges = (
             ? TOKEN_FLAGS[flag][1]
             : ''
         : '';
-    return `${visible(flag)} ${visible(value)}${meaning ? ` (${meaning})` : ''}`;
+    return `${plainOrQuoted(flag)} ${plainOrQuoted(value)}${meaning ? ` (${meaning})` : ''}`;
   });
   const locks = last.get('canUpgrade') === 'false';
   return {
@@ -481,7 +605,7 @@ export const readTokenOperation = (
     case 'unSetSpecialRole': {
       if (!who || args.length < 3) return null;
       const roles = args.slice(2).map(decodeText);
-      const list = roles.map(visible).join(', ');
+      const list = roles.map(plainOrQuoted).join(', ');
       const plural = roles.length > 1 ? 's' : '';
       const given = name === 'setSpecialRole';
       return plain(
@@ -593,7 +717,10 @@ const describeOwnEndpoint = (
       // 1 Nov 2026, and the two ways of proposing it behave differently.
       if (args.length !== 2 || args[0].length !== 32) return null;
       const target = new Address(args[0]).toBech32();
-      const register = `register(${visible(decodeText(args[1]))})`;
+      // A name of words, dots and dashes as it is; anything else quoted, so
+      // it cannot add to the sentence (audit of 21 Dec 2026).
+      const username = decodeText(args[1]);
+      const register = `register(${/^[A-Za-z0-9_.\-]*$/.test(username) ? username : quoted(username)})`;
       const what =
         egld > 0n
           ? `send ${formatUnits(egld, 18)} EGLD out of this safe to ${target}, calling ${register} there`
@@ -692,7 +819,7 @@ const describeVesting = async (
   ].filter(Boolean);
   return (
     `Create ${count} ${batch.cancelable ? 'cancelable ' : ''}vesting${count === 1 ? '' : 's'} of ${await tokenAmount(tokenBytes, sum)} in all on mvxvest (${pin.address})` +
-    (batch.label ? `, labelled "${visible(batch.label)}"` : '') +
+    (batch.label ? `, labelled ${quoted(batch.label)}` : '') +
     (fees.length ? `, paying ${fees.join(' and ')} on top` : '') +
     `. ${batch.cancelable ? 'Its cancel keys come to this safe.' : 'Nobody will be able to cancel them.'} Each vesting is listed below`
   );
@@ -729,6 +856,14 @@ const describeCall = async (
   const alsoEgld =
     egld > 0n ? `, sending ${formatUnits(egld, 18)} EGLD with it` : '';
 
+  // A function name no contract can have comes from a proposer's own tool,
+  // never from mvxsafe's form. Bare and first, "claimRewards() on erd1<other>.
+  // Note: (" read as a call to another contract: the receiver and the EGLD are
+  // said first and the name between quotes (audit of 21 Dec 2026, F-af8e6d50ed).
+  if (name && !ENDPOINT.test(name)) {
+    return `A call to ${to === safe ? `THIS SAFE (${to})` : to}${alsoEgld}, under a function name no contract can have: ${describeCallOf(endpoint, args)}. mvxsafe never proposes such a name. ${DO_NOT_SIGN}`;
+  }
+
   if (!name && args.length === 0) {
     return egld > 0n
       ? `Send ${formatUnits(egld, 18)} EGLD to ${to}`
@@ -750,18 +885,16 @@ const describeCall = async (
   // A token leaving the safe: ESDTTransfer, run for the recipient.
   if (name === 'ESDTTransfer' && args.length >= 2) {
     const what = await tokenAmount(args[0], bytesToBigInt(args[1]));
-    const then =
-      args.length > 2
-        ? `, then call ${describeCallOf(args[2], args.slice(3))} there`
-        : '';
-    return `Send ${what} to ${to}${then}${alsoEgld}`;
+    return `Send ${what} to ${to}${endOf(thenCall(name, args), alsoEgld)}`;
   }
 
   // Replacing a contract's code with code carried in the proposal itself, the
   // built-in the SDK's own upgrade sends: upgradeContract@<code>@<metadata>.
   // Said for what it is, as an upgrade from source is (audit UPG-01, 14 Oct
   // 2026); mvxsafe itself only upgrades from a source the board can check.
-  if (name === 'upgradeContract' && args.length >= 2) {
+  // "upgrade" is the VM's other name for it (audit of 21 Dec 2026,
+  // X-322b711ba0).
+  if ((name === 'upgradeContract' || name === 'upgrade') && args.length >= 2) {
     const flags = metadataOf(args[1]);
     if (!flags)
       return `Unreadable upgrade of ${to === safe ? 'THIS SAFE' : to}. ${DO_NOT_SIGN}`;
@@ -805,8 +938,8 @@ const describeCall = async (
   if (operation) return `${operation.sentence}${alsoEgld}`;
 
   if (to === safe) {
-    const builtIn = await describeOnItself(name, args);
-    if (builtIn) return `${builtIn}${alsoEgld}`;
+    const builtIn = await describeOnItself(name, args, alsoEgld);
+    if (builtIn) return builtIn;
     const own = describeOwnEndpoint(name, args, egld, route);
     if (own) {
       // dnsRegister says its EGLD for itself, as where it goes.

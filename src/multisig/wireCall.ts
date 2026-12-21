@@ -1,4 +1,5 @@
 import { textOf } from './text';
+import { u64Of } from './u64';
 
 /**
  * The call the network really runs for a call action of the safe.
@@ -58,4 +59,28 @@ export const wireCall = (
     carried: hidden.length,
     unreadable
   };
+};
+
+/**
+ * The call a token transfer makes after it, if any, as it is stored: the
+ * function ESDTTransfer names in its third argument, ESDTNFTTransfer in its
+ * fifth, MultiESDTNFTTransfer after its tokens and the arguments that follow.
+ *
+ * The node builds that call as the raw name, "@" and each argument in hex and
+ * on the same-shard path splits it at "@" again (mx-chain-vm-go,
+ * isSCExecutionAfterBuiltInFunc), so it goes through wireCall like the
+ * action's own name (audit of 21 Dec 2026, F-9d54bfbae7 and X-0cb9bb7a81).
+ */
+export const callAfterTransfer = (
+  name: string,
+  args: Uint8Array[]
+): { endpoint: Uint8Array; args: Uint8Array[] } | null => {
+  let at = -1;
+  if (name === 'ESDTTransfer') at = 2;
+  if (name === 'ESDTNFTTransfer') at = 4;
+  if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
+    at = 2 + Number(u64Of(args[1])) * 3;
+  }
+  if (at < 0 || at >= args.length) return null;
+  return { endpoint: args[at], args: args.slice(at + 1) };
 };

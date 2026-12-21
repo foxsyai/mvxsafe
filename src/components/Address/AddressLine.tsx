@@ -1,5 +1,11 @@
 import { MouseEvent, useEffect, useState } from 'react';
-import { getLabel, readHerotag, setLabel } from 'multisig/addressBook';
+import {
+  getLabel,
+  isImported,
+  labelInUse,
+  readHerotag,
+  setLabel
+} from 'multisig/addressBook';
 import { explorerUrl } from 'multisig/network';
 import { shortAddress } from 'multisig/reads';
 
@@ -13,7 +19,10 @@ interface AddressLineProps {
   address: string;
   /** Show the whole address rather than the shortened form. */
   short?: boolean;
-  /** Offer the pencil that sets a name. Off where it would clutter. */
+  /**
+   * Offer the pencil that sets a name. Off where it would clutter; a line that
+   * shows a name always offers it, to change or remove that name.
+   */
   nameable?: boolean;
   className?: string;
 }
@@ -29,10 +38,13 @@ export const AddressLine = ({
 }: AddressLineProps) => {
   const [copied, setCopied] = useState(false);
   const [label, setLocalLabel] = useState(() => getLabel(address));
+  // The name came from an import file: said beside it (X-6338117a26).
+  const [imported, setImported] = useState(() => isImported(address));
   const [herotag, setHerotag] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [refused, setRefused] = useState(false);
+  // Why the name typed was not saved: its shape or another address has it.
+  const [refused, setRefused] = useState<'' | 'shape' | 'taken'>('');
 
   // One line can be given another address, as the banner naming a safe's
   // owner is when the owner changes: nothing of the address before stays, not
@@ -42,16 +54,20 @@ export const AddressLine = ({
   if (shownFor !== address) {
     setShownFor(address);
     setLocalLabel(getLabel(address));
+    setImported(isImported(address));
     setHerotag('');
     setEditing(false);
     setDraft('');
-    setRefused(false);
+    setRefused('');
     setCopied(false);
   }
 
   // A name typed in one place should appear everywhere it is shown.
   useEffect(() => {
-    const refresh = () => setLocalLabel(getLabel(address));
+    const refresh = () => {
+      setLocalLabel(getLabel(address));
+      setImported(isImported(address));
+    };
     window.addEventListener('mvxsafe:labels', refresh);
     return () => window.removeEventListener('mvxsafe:labels', refresh);
   }, [address]);
@@ -84,15 +100,18 @@ export const AddressLine = ({
   };
 
   const save = () => {
+    const taken = labelInUse(address, draft);
     const stored = setLabel(address, draft);
-    // A name that looks like an address or mixes alphabets is not saved; say
-    // so, instead of silently dropping what was typed.
+    // A name that looks like an address, mixes alphabets or is already
+    // another address's is not saved; say so, instead of silently dropping
+    // what was typed.
     if (draft.trim() && !stored) {
-      setRefused(true);
+      setRefused(taken ? 'taken' : 'shape');
       return;
     }
     setLocalLabel(stored);
-    setRefused(false);
+    setImported(isImported(address));
+    setRefused('');
     setEditing(false);
   };
 
@@ -104,13 +123,16 @@ export const AddressLine = ({
       <span
         className={`inline-flex items-center gap-2 ${className}`}
         onClick={(event) => event.stopPropagation()}
+        // The line can sit in a card that opens on Enter or Space: typing a
+        // name is not opening it.
+        onKeyDown={(event) => event.stopPropagation()}
       >
         <input
           autoFocus
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
-            setRefused(false);
+            setRefused('');
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') save();
@@ -126,7 +148,7 @@ export const AddressLine = ({
           type='button'
           onClick={() => {
             setEditing(false);
-            setRefused(false);
+            setRefused('');
           }}
           className='text-xs text-[#6B7280] hover:text-white'
         >
@@ -134,8 +156,9 @@ export const AddressLine = ({
         </button>
         {refused && (
           <span role='alert' className='text-xs text-[#F87171]'>
-            Not saved: a name cannot look like an address or mix alphabets in
-            one word.
+            {refused === 'taken'
+              ? 'Not saved: another address already has this name.'
+              : 'Not saved: a name cannot look like an address or mix alphabets in one word.'}
           </span>
         )}
       </span>
@@ -156,6 +179,15 @@ export const AddressLine = ({
       >
         {shown}
       </a>
+
+      {label && imported && (
+        <span
+          title='This name came from an imported file, not from you. Saving it as your own name takes this mark away.'
+          className='rounded bg-[#FBBF24]/10 px-1.5 py-0.5 text-[10px] text-[#FBBF24]'
+        >
+          imported
+        </span>
+      )}
 
       {herotag && !label && (
         <span className='rounded bg-[#2A2A32] px-1.5 py-0.5 text-[10px] text-[#9AA0A6]'>
@@ -213,7 +245,11 @@ export const AddressLine = ({
         )}
       </button>
 
-      {nameable && (
+      {/* Wherever a name is shown, it can be changed or removed there: a
+          false one from an import file stayed for good on the lines that
+          offer no pencil, such as a safe's owner or the history
+          (X-67e7fcbcf1, 21 Dec 2026). */}
+      {(nameable || Boolean(label)) && (
         <button
           type='button'
           onClick={(event) => {

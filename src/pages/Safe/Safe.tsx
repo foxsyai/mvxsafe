@@ -25,7 +25,8 @@ import {
 import { clockJumped, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
-  FAILED_PERFORM_WORDS
+  FAILED_PERFORM_WORDS,
+  NOT_LOOKED_UP
 } from 'multisig/failedPerform';
 import { Inspection, uncheckedAction } from 'multisig/inspect';
 import {
@@ -329,9 +330,11 @@ const SafeView = ({ address }: { address: string }) => {
     checksAsked.current = new Map();
     // Side by side: the first card must not wait for the rest of the page, nor
     // the role and with it the buttons for the last card.
+    // Asked once: the History waits on it only to order its lookups.
+    const overviewNext = (async () => readOverview(address))();
     const overviewRead = (async () => {
       try {
-        const next = await readOverview(address);
+        const next = await overviewNext;
         if (current()) {
           setOverview(next);
           readBefore.current.overview = true;
@@ -366,7 +369,10 @@ const SafeView = ({ address }: { address: string }) => {
       }
     })();
     // History and role keep their last value when refused, without blocking.
-    readHistory(address)
+    readHistory(
+      address,
+      overviewNext.catch(() => null)
+    )
       .then((entries) => {
         if (!current()) return;
         setHistory(entries);
@@ -485,9 +491,35 @@ const SafeView = ({ address }: { address: string }) => {
     setWantedNote('');
   };
 
+  // What the cards' checks read besides the safe: the contract an upgrade
+  // replaces the code of and where its new code is. A transaction of this tab
+  // forgot only the safe, so after an upgrade the target's old code came back
+  // from the cache and an upgrade back to it read as one that "changes no
+  // code" (X-c274e131f8, 21 Dec 2026). And every other account a card's checks
+  // name as read, a deploy's source or the contract a call goes to; never ''
+  // which every cached read would match (review of the merged fixes).
+  const checksSeen = useRef(cardChecks);
+  useEffect(() => {
+    checksSeen.current = cardChecks;
+  }, [cardChecks]);
+  const forgetReads = useCallback(() => {
+    forget(address);
+    for (const answer of Object.values(checksSeen.current)) {
+      const read = [
+        ...(answer?.upgrade
+          ? [answer.upgrade.target, answer.upgrade.source]
+          : []),
+        ...(answer?.accountsRead ?? [])
+      ];
+      for (const account of new Set(read)) {
+        if (account) forget(account);
+      }
+    }
+  }, [address]);
+
   // A check that failed stays on its card until it has been run again.
   const checkCardAgain = async (action: PendingAction) => {
-    forget(address);
+    forgetReads();
     const found = await readCardChecks(address, action);
     if (alive.current) {
       setCardChecks((known) => ({ ...known, [action.actionId]: found }));
@@ -727,14 +759,14 @@ const SafeView = ({ address }: { address: string }) => {
       // go on waiting for the send they wait for (FIN-WEB-08).
       const send: unknown = (event as CustomEvent).detail?.send;
       const earlier = typeof send === 'number' && send < waitingFor.current;
-      forget(address);
+      forgetReads();
       load().then((fresh) => {
         if (fresh && alive.current && !earlier) setAwaiting(false);
       });
     };
     window.addEventListener('mvxsafe:settled', again);
     return () => window.removeEventListener('mvxsafe:settled', again);
-  }, [load]);
+  }, [forgetReads, load]);
 
   // The processed signal above comes from the SDK, and on a clock from
   // signAndSendTransactions. Should neither arrive, the buttons are released
@@ -749,11 +781,11 @@ const SafeView = ({ address }: { address: string }) => {
       setTimeout(() => {
         if (!alive.current || waitRef.current !== mine) return;
         setAwaiting(false);
-        forget(address);
+        forgetReads();
         load();
       }, 30000)
     );
-  }, [address, load]);
+  }, [forgetReads, load]);
 
   const title = nameFor(address) || 'Safe';
   const tokens = overview?.tokens ?? [];
@@ -776,19 +808,63 @@ const SafeView = ({ address }: { address: string }) => {
   // press would sign an action nobody read (FIN-WEB-07, 5 Dec 2026). So when
   // a place that held a card holds another, every button of the cards waits a
   // moment. Before the paint: the new order is never shown with live buttons.
+  // The same when a card grows or shrinks over one with a live button: its
+  // checks arrive after its sentence and add lines, every card under it moves
+  // and its own Sign comes alive in the same render (F-1ad714d4f8, 21 Dec
+  // 2026). A card still being checked has live buttons too: Discard when
+  // nobody signed it (for a board member or a proposer) and Remove my
+  // signature when the visitor signed it (reviews of #53). Each place says
+  // which card it holds, what its checks show and whether a button of it is
+  // live.
   const places = [
-    ...(wanted ? [wanted.actionId] : []),
-    ...cards
-      .filter((listed) => listed.actionId !== wanted?.actionId)
-      .map((listed) => listed.actionId)
-  ].join(',');
+    ...(wanted ? [wanted] : []),
+    ...cards.filter((listed) => listed.actionId !== wanted?.actionId)
+  ]
+    .map((listed) => {
+      const answer = cardChecks[listed.actionId];
+      const shape = answer
+        ? [
+            answer.checks.length,
+            answer.failed ? 'failed' : '',
+            answer.hold ? 'hold' : '',
+            answer.upgrade ? 'upgrade' : '',
+            answer.vesting ? 'vesting' : ''
+          ].join('-')
+        : 'waiting';
+      const live =
+        Boolean(answer) ||
+        !listed.checksDue ||
+        (canPropose && listed.signerCount === 0) ||
+        (canSign && listed.signers.includes(account.address));
+      return `${listed.actionId}:${shape}:${live ? 'live' : 'due'}`;
+    })
+    .join(',');
   const placesBefore = useRef('');
   const settleRef = useRef(0);
   useLayoutEffect(() => {
-    const before = placesBefore.current ? placesBefore.current.split(',') : [];
-    const now = places ? places.split(',') : [];
+    const parse = (text: string) =>
+      (text ? text.split(',') : []).map((place) => {
+        const [id, shape, live] = place.split(':');
+        return { id, shape, live: live === 'live' };
+      });
+    const before = parse(placesBefore.current);
+    const now = parse(places);
     placesBefore.current = places;
-    if (!before.some((id, place) => place < now.length && now[place] !== id)) {
+    const moved = before.some(
+      (held, place) => place < now.length && now[place].id !== held.id
+    );
+    const grewOverLive = before.some(
+      (held, place) =>
+        place < now.length &&
+        now[place].id === held.id &&
+        now[place].shape !== held.shape &&
+        before
+          .slice(place + 1)
+          .some(
+            (below, at) => below.live && now[place + 1 + at]?.id === below.id
+          )
+    );
+    if (!moved && !grewOverLive) {
       return;
     }
     const mine = ++settleRef.current;
@@ -1673,14 +1749,18 @@ const SafeView = ({ address }: { address: string }) => {
                         title={
                           entry.failedAs
                             ? FAILED_PERFORM_WORDS[entry.failedAs]
-                            : 'The network reports this transaction as failed.'
+                            : entry.notLookedUp
+                              ? NOT_LOOKED_UP.words
+                              : 'The network reports this transaction as failed.'
                         }
                       >
                         {entry.status === 'invalid'
                           ? 'invalid'
                           : entry.failedAs
                             ? FAILED_PERFORM_LABELS[entry.failedAs]
-                            : 'failed'}
+                            : entry.notLookedUp
+                              ? NOT_LOOKED_UP.label
+                              : 'failed'}
                       </span>
                     )}
                   </td>
@@ -1716,6 +1796,10 @@ const SafeView = ({ address }: { address: string }) => {
             </tbody>
           </table>
         </div>
+        <p className='mt-2 text-xs text-[#6B7280]'>
+          The last 25 transactions the safe took part in. The explorer has them
+          all.
+        </p>
       </section>
     </div>
   );

@@ -158,12 +158,17 @@ test("Sign waits for a card's checks, and a card shows before them", async () =>
       })
     );
   });
-  await waitFor(() =>
-    screen
-      .getAllByRole('button', { name: 'Sign' })
-      .forEach((sign) =>
-        expect((sign as HTMLButtonElement).disabled).toBe(false)
-      )
+  // The upper card grows over the lower one, whose Discard is live (nobody
+  // signed it), so the buttons first wait out a pause of 1.5 seconds
+  // (F-1ad714d4f8, audit of 21 Dec 2026; review of #53).
+  await waitFor(
+    () =>
+      screen
+        .getAllByRole('button', { name: 'Sign' })
+        .forEach((sign) =>
+          expect((sign as HTMLButtonElement).disabled).toBe(false)
+        ),
+    { timeout: 3000 }
   );
   expect(screen.queryByText(/Sign and Carry it out wait/)).toBeNull();
   expect(

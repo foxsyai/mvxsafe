@@ -135,6 +135,16 @@ export const FAILED_PERFORM_LABELS: Record<FailedPerform, string> = {
 };
 
 /**
+ * A failed carry-out the History did not look up, past its lookups of one
+ * read: it may have paid (F-551b86abaa, 21 Dec 2026).
+ */
+export const NOT_LOOKED_UP = {
+  label: 'failed, not looked up: what it sent may be gone',
+  words:
+    'mvxsafe did not look up what this carry-out did before it failed: what it sent may be gone and the action used up. Check the balances and the explorer before proposing it again.'
+};
+
+/**
  * The kind of a failed carry-out, from the API's record of it. Not ready
  * while the record is missing, not yet final, or still waiting for results:
  * what the safe sent may still be on its way back.
