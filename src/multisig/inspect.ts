@@ -46,7 +46,7 @@ import {
   VestingDetails,
   VestingInspection
 } from './vestingCard';
-import { WireCall, wireCall } from './wireCall';
+import { callAfterTransfer, WireCall, wireCall } from './wireCall';
 
 export type Tone = 'ok' | 'warn' | 'bad';
 
@@ -632,30 +632,33 @@ export const selfCallChecks = (name: string, egld: bigint): Check[] => {
 };
 
 /**
- * The function a token transfer calls after it, if any: ESDTTransfer's third
- * argument, ESDTNFTTransfer's fifth, MultiESDTNFTTransfer's after its tokens.
+ * The call after a token transfer as a node can split it at "@", or null when
+ * the transfer calls nothing after it (audit of 21 Dec 2026, F-9d54bfbae7).
  */
-const functionAfterTransfer = (name: string, args: Uint8Array[]): string => {
-  const text = (bytes?: Uint8Array) => (bytes ? textOf(bytes) : '');
-  if (name === 'ESDTTransfer') return text(args[2]);
-  if (name === 'ESDTNFTTransfer') return text(args[4]);
-  if (name === 'MultiESDTNFTTransfer' && args.length >= 2) {
-    return text(args[2 + Number(u64Of(args[1])) * 3]);
-  }
-  return '';
+const wireAfterTransfer = (
+  name: string,
+  args: Uint8Array[]
+): WireCall | null => {
+  const after = callAfterTransfer(name, args);
+  return after ? wireCall(after.endpoint, after.args) : null;
 };
 
 /**
  * A built-in named AFTER a token transfer runs on the receiver with the safe as
  * the caller: ESDTTransfer(token, amount, ChangeOwnerAddress, someone) sent to
  * a contract the safe owns hands it away. As red as the same built-in named
- * on its own (audit SEE-03, 21 Oct 2026).
+ * on its own (audit SEE-03, 21 Oct 2026). A name with "@" in it is compared
+ * by its part before the "@", which is what a node can split it into (audit
+ * of 21 Dec 2026, F-18fd23f2eb and X-0cb9bb7a81).
  */
 export const nestedBuiltInChecks = (
   name: string,
   args: Uint8Array[]
 ): Check[] => {
-  const after = functionAfterTransfer(name, args);
+  const stored = callAfterTransfer(name, args);
+  if (!stored) return [];
+  const wire = wireCall(stored.endpoint, stored.args);
+  const after = textOf(wire.endpoint);
   if (
     !after ||
     !PROTOCOL_BUILTINS.has(after) ||
@@ -665,7 +668,45 @@ export const nestedBuiltInChecks = (
   return [
     {
       tone: 'bad',
-      text: `After the token transfer it calls ${after}, a built-in function of the network, on the receiving account with the safe as the caller. mvxsafe never proposes that. Check it in the explorer with every board member before signing.`
+      text:
+        wire.carried > 0
+          ? `After the token transfer it names ${quoted(textOf(stored.endpoint))}: split at "@", as a node can split it, that names ${after}, a built-in function of the network, with the safe as the caller. mvxsafe never proposes that. Check it in the explorer with every board member before signing.`
+          : `After the token transfer it calls ${after}, a built-in function of the network, on the receiving account with the safe as the caller. mvxsafe never proposes that. Check it in the explorer with every board member before signing.`
+    }
+  ];
+};
+
+/**
+ * The function named after a token transfer with "@" in it, or a name no
+ * contract can have. The node builds the call after the transfer as that raw
+ * name, "@" and hex arguments, and on the same-shard path splits it at "@"
+ * again, so the call it makes is not the one the name shows (audit of 21 Dec
+ * 2026, F-9d54bfbae7, X-0cb9bb7a81 and X-d24830a698). mvxsafe never proposes
+ * either, and the card holds Sign, as it does for the action's own name.
+ */
+export const nestedNameChecks = (
+  name: string,
+  args: Uint8Array[]
+): Check[] => {
+  const wire = wireAfterTransfer(name, args);
+  if (!wire) return [];
+  if (wire.carried > 0) {
+    const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+    return [
+      {
+        tone: 'bad',
+        text: wire.unreadable
+          ? `The function it names after the token transfer has "@" in it, followed by ${count} that no node can read. It would fail, or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+          : `The function it names after the token transfer has "@" in it: a node can split it there and call ${visible(textOf(wire.endpoint))} with ${count} hidden in the name, as the sentence above says, not the name shown. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+      }
+    ];
+  }
+  const after = textOf(wire.endpoint);
+  if (!after || ENDPOINT.test(after)) return [];
+  return [
+    {
+      tone: 'bad',
+      text: `The function it names after the token transfer, ${quoted(after)}, is not one a contract can have: the sentence above shows it between quotes. mvxsafe never proposes such a name. Sign and Carry it out are held.`
     }
   ];
 };
@@ -790,9 +831,15 @@ export const inspectCall = async (
   if (wire.carried > 0) checks.push(hiddenArgumentsCheck(wire));
   const badName = functionNameChecks(wire);
   checks.push(...badName);
+  const badAfter = nestedNameChecks(textOf(wire.endpoint), args);
+  checks.push(...badAfter);
   const tooLong = beyondU64Checks(textOf(wire.endpoint), args);
   checks.push(...tooLong);
-  const held = wire.carried > 0 || badName.length > 0 || tooLong.length > 0;
+  const held =
+    wire.carried > 0 ||
+    badName.length > 0 ||
+    badAfter.length > 0 ||
+    tooLong.length > 0;
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {

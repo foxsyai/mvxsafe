@@ -19,7 +19,7 @@ import { api, networkName } from './network';
 import { textOf } from './text';
 import { u64Of } from './u64';
 import { keyIdentifier, mvxvestFor, readVestingCall } from './vesting';
-import { wireCall } from './wireCall';
+import { callAfterTransfer, wireCall } from './wireCall';
 
 const DO_NOT_SIGN = 'Do not sign without checking it in the explorer.';
 
@@ -280,6 +280,43 @@ const describeCallOf = (endpoint: Uint8Array, args: Uint8Array[]) => {
   return `${shown}(${args.map(describeArgument).join(', ')})`;
 };
 
+/**
+ * ", then call deposit() there": the function a token transfer calls after it.
+ * A name with "@" in it is said as written AND as a node can split it, for on
+ * the same-shard path the node builds that call as the raw name, "@" and hex
+ * arguments and splits it at "@" again; such a name, or one no contract can
+ * have, is `odd`, and the sentence ends with the do-not-sign warning (audit of
+ * 21 Dec 2026, F-9d54bfbae7 and X-d24830a698).
+ */
+const thenCall = (
+  name: string,
+  args: Uint8Array[]
+): { text: string; odd: boolean } => {
+  const after = callAfterTransfer(name, args);
+  if (!after) return { text: '', odd: false };
+  const said = `, then call ${describeCallOf(after.endpoint, after.args)} there`;
+  const called = decodeText(after.endpoint);
+  if (!called || ENDPOINT.test(called)) return { text: said, odd: false };
+  const wire = wireCall(after.endpoint, after.args);
+  const count = `${wire.carried} argument${wire.carried === 1 ? '' : 's'}`;
+  const why =
+    wire.carried === 0
+      ? ', a function name no contract can have'
+      : wire.unreadable
+        ? `. That function name has "@" in it, followed by ${count} that no node can read`
+        : `. That function name has "@" in it: a node can split it there and read the call as ${describeCallOf(wire.endpoint, wire.args)}, with ${count} hidden in the name`;
+  return {
+    text: `${said}${why}. mvxsafe never proposes such a name`,
+    odd: true
+  };
+};
+
+/** What follows a token transfer: an odd call after it ends with the do-not-sign warning. */
+const endOf = (then: { text: string; odd: boolean }, alsoEgld: string) =>
+  then.odd
+    ? `${alsoEgld}${then.text}. ${DO_NOT_SIGN}`
+    : `${then.text}${alsoEgld}`;
+
 // --- calls -------------------------------------------------------------------
 
 interface CallData {
@@ -298,10 +335,14 @@ const readCall = (data: any): CallData => ({
   )
 });
 
-/** Built-in token functions the safe runs on ITSELF, with the real recipient inside. */
+/**
+ * Built-in token functions the safe runs on ITSELF, with the real recipient
+ * inside, `alsoEgld` after what they send.
+ */
 const describeOnItself = async (
   name: string,
-  args: Uint8Array[]
+  args: Uint8Array[],
+  alsoEgld: string
 ): Promise<string | null> => {
   switch (name) {
     case 'ESDTNFTTransfer': {
@@ -312,11 +353,8 @@ const describeOnItself = async (
         bytesToBigInt(args[2]),
         u64Of(args[1])
       );
-      const then =
-        args.length > 4
-          ? `, then call ${describeCallOf(args[4], args.slice(5))} there`
-          : '';
-      return `Send ${what} to ${new Address(args[3]).toBech32()}${then}`;
+      const then = thenCall(name, args);
+      return `Send ${what} to ${new Address(args[3]).toBech32()}${endOf(then, alsoEgld)}`;
     }
     case 'MultiESDTNFTTransfer': {
       // receiver, count, count times (token, nonce, amount), then optionally a call
@@ -331,19 +369,15 @@ const describeOnItself = async (
           await tokenAmount(token, bytesToBigInt(amount), u64Of(nonce))
         );
       }
-      const rest = args.slice(2 + count * 3);
-      const then =
-        rest.length > 0
-          ? `, then call ${describeCallOf(rest[0], rest.slice(1))} there`
-          : '';
-      return `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${then}`;
+      const then = thenCall(name, args);
+      return `Send ${parts.join(' and ')} to ${new Address(args[0]).toBech32()}${endOf(then, alsoEgld)}`;
     }
     case 'ESDTLocalMint':
       if (args.length !== 2) return null;
-      return `Mint ${await tokenAmount(args[0], bytesToBigInt(args[1]))} into this safe`;
+      return `Mint ${await tokenAmount(args[0], bytesToBigInt(args[1]))} into this safe${alsoEgld}`;
     case 'ESDTLocalBurn':
       if (args.length !== 2) return null;
-      return `Burn ${await tokenAmount(args[0], bytesToBigInt(args[1]))} from this safe`;
+      return `Burn ${await tokenAmount(args[0], bytesToBigInt(args[1]))} from this safe${alsoEgld}`;
     default:
       return null;
   }
@@ -777,11 +811,7 @@ const describeCall = async (
   // A token leaving the safe: ESDTTransfer, run for the recipient.
   if (name === 'ESDTTransfer' && args.length >= 2) {
     const what = await tokenAmount(args[0], bytesToBigInt(args[1]));
-    const then =
-      args.length > 2
-        ? `, then call ${describeCallOf(args[2], args.slice(3))} there`
-        : '';
-    return `Send ${what} to ${to}${then}${alsoEgld}`;
+    return `Send ${what} to ${to}${endOf(thenCall(name, args), alsoEgld)}`;
   }
 
   // Replacing a contract's code with code carried in the proposal itself, the
@@ -832,8 +862,8 @@ const describeCall = async (
   if (operation) return `${operation.sentence}${alsoEgld}`;
 
   if (to === safe) {
-    const builtIn = await describeOnItself(name, args);
-    if (builtIn) return `${builtIn}${alsoEgld}`;
+    const builtIn = await describeOnItself(name, args, alsoEgld);
+    if (builtIn) return builtIn;
     const own = describeOwnEndpoint(name, args, egld, route);
     if (own) {
       // dnsRegister says its EGLD for itself, as where it goes.
