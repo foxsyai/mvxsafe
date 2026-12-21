@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Info } from 'components/Info';
-import { formatUnits, readTokenMeta, visible } from 'multisig/describe';
+import { formatUnits, quoted, readTokenMeta } from 'multisig/describe';
 import {
   HeldCancelKeyList,
   pinnedMvxvest,
@@ -81,8 +81,8 @@ export const HeldCancelKeys = ({
             {key.vesting ? (
               <>
                 vesting #{key.vesting.id}
-                {key.vesting.label ? `, "${visible(key.vesting.label)}"` : ''},
-                to <span className='font-mono'>{key.vesting.beneficiary}</span>:{' '}
+                {key.vesting.label ? `, ${quoted(key.vesting.label)}` : ''}, to{' '}
+                <span className='font-mono'>{key.vesting.beneficiary}</span>:{' '}
                 <span className='text-white'>
                   {amount(key.vesting.total, key.vesting.token)}{' '}
                   {key.vesting.token}

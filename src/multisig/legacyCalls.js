@@ -424,6 +424,10 @@ const cappedArguments = (args, extra = 0) => {
  */
 export const PROTOCOL_BUILTINS = new Set([
   'upgradeContract',
+  // The VM's other name for the same replacement of code: its execute sends
+  // ContractsUpgradeFunctionName to executeUpgrade as it does upgradeContract
+  // (mx-chain-vm-go execution.go; audit of 21 Dec 2026, X-322b711ba0).
+  'upgrade',
   // Destroys the contract it is sent to, when its owner sends it: run by the
   // network, not by the contract (audit FIN-SGN-06, checked on devnet 5 Dec 2026).
   'deleteContract',
@@ -470,8 +474,8 @@ const CALLABLE_BUILTINS = new Set(['ClaimDeveloperRewards']);
 /** Why a call may not name this function, or '' when it may. */
 export const builtInRefusal = (name) => {
   if (!PROTOCOL_BUILTINS.has(name) || CALLABLE_BUILTINS.has(name)) return '';
-  if (name === 'upgradeContract') {
-    return 'upgradeContract replaces the contract\'s code with code carried in the proposal itself. Use "Upgrade a contract": it copies the code from a source the board can check against the release.';
+  if (name === 'upgradeContract' || name === 'upgrade') {
+    return `${name} replaces the contract's code with code carried in the proposal itself. Use "Upgrade a contract": it copies the code from a source the board can check against the release.`;
   }
   if (name === 'deleteContract') {
     return 'deleteContract destroys the contract it is sent to for good, and mvxsafe does not propose it.';
@@ -487,7 +491,7 @@ export const isSystemContract = (address) =>
   /^00000000000000000001[0-9a-f]{40}ffff$/.test(parseAddress(address).toHex());
 
 /** An endpoint name as the contract exports it: a letter or _, then letters, digits and _. */
-const ENDPOINT = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
+export const ENDPOINT = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
 
 /**
  * A call on a contract, typically one the safe owns: setFee, pauseCreation and
