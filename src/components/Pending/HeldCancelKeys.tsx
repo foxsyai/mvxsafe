@@ -58,7 +58,9 @@ export const HeldCancelKeys = ({
       vestingsOf: KEYS_READ_UNASKED,
       alive: live
     })
-      .then((held) => live() && show(held))
+      .then(async (held) => {
+        if (live()) await show(held);
+      })
       .catch(() => live() && setFailed(true));
     return () => {
       current = false;

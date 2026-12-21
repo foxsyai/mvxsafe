@@ -254,10 +254,7 @@ export interface CancelKeyReadOptions {
   onProgress?: (keys: HeldCancelKeyList) => void;
 }
 
-const withMore = (
-  keys: HeldCancelKey[],
-  more?: boolean
-): HeldCancelKeyList => {
+const withMore = (keys: HeldCancelKey[], more?: boolean): HeldCancelKeyList => {
   const list: HeldCancelKeyList = [...keys];
   if (more) list.more = true;
   return list;

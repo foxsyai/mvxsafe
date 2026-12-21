@@ -293,8 +293,7 @@ export const CancelVestingForm = ({
           {shown.map((held) => {
             const vesting = held.vesting;
             // One not read yet can be chosen: choosing it reads it.
-            const over =
-              !held.notRead && (!vesting || vesting.cancelledAt > 0);
+            const over = !held.notRead && (!vesting || vesting.cancelledAt > 0);
             const outcome = vesting ? cancelOutcome(vesting) : null;
             return (
               <li key={held.identifier}>
