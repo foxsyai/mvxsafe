@@ -168,6 +168,18 @@ const checkTool = (tag, when) => {
   let differs = Boolean(stray);
   try {
     git(['diff', '--quiet', tag, '--', ...TOOL_PATHS]);
+    // Both commands above compare the index for a file flagged skip-worktree or assume-unchanged, whatever
+    // its bytes on disk, and the build runs as the user who can set those flags (F-3719e25be0). So the bytes
+    // of every file the tag holds there are hashed as they are on disk and compared with the tag's blobs; a
+    // missing file throws.
+    const held = git(['ls-tree', '-r', '--full-tree', tag, '--', ...TOOL_PATHS])
+      .split('\n')
+      .map((line) => line.match(/^\d+ blob ([0-9a-f]+)\t(.+)$/));
+    if (held.length === 0 || held.some((entry) => !entry)) differs = true;
+    else {
+      const onDisk = git(['hash-object', '--no-filters', '--', ...held.map((entry) => entry[2])]).split('\n');
+      if (onDisk.join('\n') !== held.map((entry) => entry[1]).join('\n')) differs = true;
+    }
   } catch {
     differs = true;
   }
