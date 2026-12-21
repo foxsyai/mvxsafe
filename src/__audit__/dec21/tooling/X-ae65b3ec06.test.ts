@@ -38,9 +38,7 @@ const ROOT = join(__dirname, '..', '..', '..', '..');
 const liveCheck = () => {
   const lines = readFileSync(join(ROOT, 'deploy.sh'), 'utf8').split('\n');
   const start = lines.findIndex((l) => /^live=.*version\.txt/.test(l));
-  const end = lines.findIndex(
-    (l, at) => at > start && /^echo "Live:/.test(l)
-  );
+  const end = lines.findIndex((l, at) => at > start && /^echo "Live:/.test(l));
   if (start < 0 || end < 0) {
     throw new Error('deploy.sh no longer checks the live version.txt here');
   }
