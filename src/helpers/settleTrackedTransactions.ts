@@ -38,6 +38,7 @@ import {
   readFailedPerform
 } from 'multisig/failedPerform';
 import { apiFresh, gatewayFresh } from 'multisig/network';
+import { shownReason } from 'multisig/shownReason';
 
 /** A healthy session settles well within this, and is left to sdk-dapp until then. */
 export const FIRST_LOOK_MS = 20_000;
@@ -87,25 +88,6 @@ const textOfHex = (hex: string) => {
   } catch {
     return '';
   }
-};
-
-/** The most of a contract's words a toast's title carries. */
-const REASON_MAX = 200;
-
-/**
- * A reason as the toast may show it: a called contract chooses these words,
- * so no control or format character (U+202E turns the text after it around)
- * and at most REASON_MAX characters, whichever path it came by
- * (F-fe2bfa5e53, 21 Dec 2026). Undefined when nothing is left.
- */
-const shownReason = (said?: string) => {
-  const clean = String(said ?? '')
-    .replace(/[\p{Cc}\p{Cf}\uFFFD]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, REASON_MAX)
-    .trim();
-  return clean || undefined;
 };
 
 /**
