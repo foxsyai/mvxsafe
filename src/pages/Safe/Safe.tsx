@@ -25,7 +25,8 @@ import {
 import { clockJumped, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
-  FAILED_PERFORM_WORDS
+  FAILED_PERFORM_WORDS,
+  NOT_LOOKED_UP
 } from 'multisig/failedPerform';
 import { Inspection, uncheckedAction } from 'multisig/inspect';
 import {
@@ -329,9 +330,11 @@ const SafeView = ({ address }: { address: string }) => {
     checksAsked.current = new Map();
     // Side by side: the first card must not wait for the rest of the page, nor
     // the role and with it the buttons for the last card.
+    // Asked once: the History waits on it only to order its lookups.
+    const overviewNext = (async () => readOverview(address))();
     const overviewRead = (async () => {
       try {
-        const next = await readOverview(address);
+        const next = await overviewNext;
         if (current()) {
           setOverview(next);
           readBefore.current.overview = true;
@@ -366,7 +369,10 @@ const SafeView = ({ address }: { address: string }) => {
       }
     })();
     // History and role keep their last value when refused, without blocking.
-    readHistory(address)
+    readHistory(
+      address,
+      overviewNext.catch(() => null)
+    )
       .then((entries) => {
         if (!current()) return;
         setHistory(entries);
@@ -1692,14 +1698,18 @@ const SafeView = ({ address }: { address: string }) => {
                         title={
                           entry.failedAs
                             ? FAILED_PERFORM_WORDS[entry.failedAs]
-                            : 'The network reports this transaction as failed.'
+                            : entry.notLookedUp
+                              ? NOT_LOOKED_UP.words
+                              : 'The network reports this transaction as failed.'
                         }
                       >
                         {entry.status === 'invalid'
                           ? 'invalid'
                           : entry.failedAs
                             ? FAILED_PERFORM_LABELS[entry.failedAs]
-                            : 'failed'}
+                            : entry.notLookedUp
+                              ? NOT_LOOKED_UP.label
+                              : 'failed'}
                       </span>
                     )}
                   </td>
@@ -1735,6 +1745,10 @@ const SafeView = ({ address }: { address: string }) => {
             </tbody>
           </table>
         </div>
+        <p className='mt-2 text-xs text-[#6B7280]'>
+          The last 25 transactions the safe took part in. The explorer has them
+          all.
+        </p>
       </section>
     </div>
   );

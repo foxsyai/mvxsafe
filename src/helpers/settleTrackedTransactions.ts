@@ -89,6 +89,25 @@ const textOfHex = (hex: string) => {
   }
 };
 
+/** The most of a contract's words a toast's title carries. */
+const REASON_MAX = 200;
+
+/**
+ * A reason as the toast may show it: a called contract chooses these words,
+ * so no control or format character (U+202E turns the text after it around)
+ * and at most REASON_MAX characters, whichever path it came by
+ * (F-fe2bfa5e53, 21 Dec 2026). Undefined when nothing is left.
+ */
+const shownReason = (said?: string) => {
+  const clean = String(said ?? '')
+    .replace(/[\p{Cc}\p{Cf}\uFFFD]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, REASON_MAX)
+    .trim();
+  return clean || undefined;
+};
+
 /**
  * What the nodes' reason says went wrong, or undefined. Its lines read
  * "runtime.go:893 [what went wrong] [the function]", and the last line that
@@ -103,13 +122,13 @@ const reasonOf = (reason?: string) => {
   const lines = text.split('\n').filter((line) => /\[[^\]]+\]/.test(line));
   if (lines.length) {
     const first = lines[lines.length - 1].match(/\[([^\]]+)\]/)?.[1] ?? '';
-    return first.trim().slice(0, 200) || undefined;
+    return shownReason(first);
   }
   for (const [, hex] of text.matchAll(
     /@0[0-9a-c]@((?:[0-9a-f]{2})+)(?=@|$)/gi
   )) {
-    const said = textOfHex(hex);
-    if (said) return said.slice(0, 200);
+    const said = shownReason(textOfHex(hex));
+    if (said) return said;
   }
   return undefined;
 };
@@ -149,9 +168,10 @@ const fromIndex = async (hash: string): Promise<NetworkAnswer | null> => {
     if (answer.status === 'success' && answer.pendingResults) {
       return { status: 'pending' };
     }
-    const returnMessage = (answer.results ?? []).find(
+    const said = (answer.results ?? []).find(
       (result) => result?.returnMessage
     )?.returnMessage;
+    const returnMessage = shownReason(said);
     return {
       status: answer.status as NetworkAnswer['status'],
       ...(returnMessage ? { returnMessage } : {})
@@ -210,6 +230,29 @@ const outcomeOf = (session: SessionTransactionType) => {
   return statuses.every((status) => status === 'success') ? success : fail;
 };
 
+/** A failed carry-out whose record is still looked for after it settled. */
+interface LateWords {
+  hash: string;
+  safe: string;
+  /** The app's own words for the failure, before the settler wrote its title. */
+  own?: string;
+  errorMessage?: string;
+  since: number;
+  nextLook: number;
+  looking: boolean;
+}
+
+/**
+ * A failed session's title. The app's own words lead, and the network's
+ * reason follows: a called contract's words never stand alone as the title
+ * (FIN-TXB-03). Then what a failed carry-out means for the safe (FIN-TXB-07).
+ */
+const titleOf = (own?: string, errorMessage?: string, meaning?: string) => {
+  const reason = errorMessage && own ? `${own}: ${errorMessage}` : errorMessage;
+  const lead = String(reason ?? own ?? '').replace(/\.+$/, '');
+  return meaning ? [lead, meaning].filter(Boolean).join('. ') : reason;
+};
+
 export const createSettler = ({
   read = readTransaction,
   failedPerform = readFailedPerform,
@@ -231,10 +274,22 @@ export const createSettler = ({
   const watches = new Map<string, Watch>();
   // The status mvxsafe gave each session it settled or took back.
   const written = new Map<string, TransactionBatchStatusesEnum>();
+  // A failed carry-out settled before its record said what it did: the record
+  // is still looked for, and the toast is told when it comes (F-7a27aa6182).
+  const late = new Map<string, LateWords>();
 
   const write = (sessionId: string, status: TransactionBatchStatusesEnum) => {
     written.set(sessionId, status);
     updateSessionStatus({ sessionId, status });
+  };
+
+  // A finished toast closes itself after five seconds: one that said "timed
+  // out" may be gone by now, and the answer that corrects it is shown again.
+  const showAgain = (sessionId: string) => {
+    const shown = store
+      .getState()
+      .toasts?.transactionToasts?.some(({ toastId }) => toastId === sessionId);
+    if (!shown) addTransactionToast({ toastId: sessionId, totalDuration: 0 });
   };
 
   const settle = async (
@@ -245,27 +300,14 @@ export const createSettler = ({
     meaning?: string
   ) => {
     written.set(sessionId, outcome);
-    // The app's own words lead, and the network's reason follows: a called
-    // contract's words never stand alone as the title (FIN-TXB-03). Then what
-    // a failed carry-out means for the safe (FIN-TXB-07).
     const own = sessions()[sessionId]?.transactionsDisplayInfo?.errorMessage;
-    const reason =
-      errorMessage && own ? `${own}: ${errorMessage}` : errorMessage;
-    const lead = String(reason ?? own ?? '').replace(/\.+$/, '');
-    const title = meaning ? [lead, meaning].filter(Boolean).join('. ') : reason;
+    const title = titleOf(own, errorMessage, meaning);
     updateSessionStatus({
       sessionId,
       status: outcome,
       ...(outcome === fail && title ? { errorMessage: title } : {})
     });
-    // A finished toast closes itself after five seconds: one that said "timed
-    // out" may be gone by now, and the answer that corrects it is shown again.
-    const shown = store
-      .getState()
-      .toasts?.transactionToasts?.some(({ toastId }) => toastId === sessionId);
-    if (before !== sent && !shown) {
-      addTransactionToast({ toastId: sessionId, totalDuration: 0 });
-    }
+    if (before !== sent) showAgain(sessionId);
     // What sdk-dapp runs when it settles a session: here, the pages' re-read.
     const callbacks = getCallbacks(sessionId);
     try {
@@ -311,11 +353,14 @@ export const createSettler = ({
       ({ status, data }) => String(status) === 'fail' && isPerform(data)
     );
     if (!perform?.hash) return { ready: true };
-    const { ready, kind } = await failedPerform(
-      String(perform.hash),
-      String(perform.receiver)
-    );
-    return { ready, words: kind ? FAILED_PERFORM_WORDS[kind] : undefined };
+    const hash = String(perform.hash);
+    const safe = String(perform.receiver);
+    const { ready, kind } = await failedPerform(hash, safe);
+    return {
+      ready,
+      words: kind ? FAILED_PERFORM_WORDS[kind] : undefined,
+      perform: { hash, safe }
+    };
   };
 
   /** `last`: the final look at a session taken back to processing. */
@@ -359,6 +404,16 @@ export const createSettler = ({
           return;
         }
         watch.done = true;
+        if (!meaning.ready && meaning.perform) {
+          late.set(sessionId, {
+            ...meaning.perform,
+            own: sessions()[sessionId]?.transactionsDisplayInfo?.errorMessage,
+            errorMessage: watch.errorMessage,
+            since: now(),
+            nextLook: now() + LOOK_EVERY_MS,
+            looking: false
+          });
+        }
         await settle(
           sessionId,
           outcome,
@@ -387,8 +442,43 @@ export const createSettler = ({
     }
   };
 
+  /** The record of a failed carry-out settled without it, looked at again. */
+  const lookLate = async (sessionId: string) => {
+    const entry = late.get(sessionId);
+    if (!entry) return;
+    entry.looking = true;
+    try {
+      const { ready, kind } = await failedPerform(entry.hash, entry.safe);
+      if (!ready) return;
+      late.delete(sessionId);
+      const session = sessions()[sessionId];
+      if (!kind || String(session?.status) !== fail) return;
+      const title = titleOf(
+        entry.own,
+        entry.errorMessage,
+        FAILED_PERFORM_WORDS[kind]
+      );
+      // Its status stays failed: only the words change, and no callback runs
+      // a second time.
+      written.set(sessionId, fail);
+      updateSessionStatus({ sessionId, status: fail, errorMessage: title });
+      showAgain(sessionId);
+    } finally {
+      entry.looking = false;
+      entry.nextLook = now() + LOOK_EVERY_MS;
+    }
+  };
+
   const tick = async () => {
     const at = now();
+    const lateLooks: Promise<void>[] = [];
+    for (const [sessionId, entry] of late) {
+      if (!sessions()[sessionId] || at - entry.since >= GIVE_UP_MS) {
+        late.delete(sessionId);
+      } else if (!entry.looking && at >= entry.nextLook) {
+        lateLooks.push(lookLate(sessionId));
+      }
+    }
     const all = sessions();
     for (const sessionId of watches.keys()) {
       if (!all[sessionId]) watches.delete(sessionId);
@@ -446,7 +536,7 @@ export const createSettler = ({
       }
       if (at >= watch.nextLook) looks.push(look(sessionId, watch));
     }
-    await Promise.all(looks);
+    await Promise.all([...looks, ...lateLooks]);
   };
 
   const unsubscribe = store.subscribe((state, previous) => {
