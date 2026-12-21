@@ -485,9 +485,28 @@ const SafeView = ({ address }: { address: string }) => {
     setWantedNote('');
   };
 
+  // What the cards' checks read besides the safe: the contract an upgrade
+  // replaces the code of, and where its new code is. A transaction of this tab
+  // forgot only the safe, so after an upgrade the target's old code came back
+  // from the cache, and an upgrade back to it read as one that "changes no
+  // code" (X-c274e131f8, 21 Dec 2026).
+  const checksSeen = useRef(cardChecks);
+  useEffect(() => {
+    checksSeen.current = cardChecks;
+  }, [cardChecks]);
+  const forgetReads = useCallback(() => {
+    forget(address);
+    for (const answer of Object.values(checksSeen.current)) {
+      if (answer?.upgrade) {
+        forget(answer.upgrade.target);
+        forget(answer.upgrade.source);
+      }
+    }
+  }, [address]);
+
   // A check that failed stays on its card until it has been run again.
   const checkCardAgain = async (action: PendingAction) => {
-    forget(address);
+    forgetReads();
     const found = await readCardChecks(address, action);
     if (alive.current) {
       setCardChecks((known) => ({ ...known, [action.actionId]: found }));
@@ -727,14 +746,14 @@ const SafeView = ({ address }: { address: string }) => {
       // go on waiting for the send they wait for (FIN-WEB-08).
       const send: unknown = (event as CustomEvent).detail?.send;
       const earlier = typeof send === 'number' && send < waitingFor.current;
-      forget(address);
+      forgetReads();
       load().then((fresh) => {
         if (fresh && alive.current && !earlier) setAwaiting(false);
       });
     };
     window.addEventListener('mvxsafe:settled', again);
     return () => window.removeEventListener('mvxsafe:settled', again);
-  }, [load]);
+  }, [forgetReads, load]);
 
   // The processed signal above comes from the SDK, and on a clock from
   // signAndSendTransactions. Should neither arrive, the buttons are released
@@ -749,11 +768,11 @@ const SafeView = ({ address }: { address: string }) => {
       setTimeout(() => {
         if (!alive.current || waitRef.current !== mine) return;
         setAwaiting(false);
-        forget(address);
+        forgetReads();
         load();
       }, 30000)
     );
-  }, [address, load]);
+  }, [forgetReads, load]);
 
   const title = nameFor(address) || 'Safe';
   const tokens = overview?.tokens ?? [];

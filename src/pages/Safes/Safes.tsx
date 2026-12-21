@@ -12,7 +12,8 @@ import {
   IDENTITY_LINE,
   readCard,
   readUserRole,
-  SafeCard
+  SafeCard,
+  tokensNotReadLine
 } from 'multisig/reads';
 import {
   addSafe,
@@ -20,6 +21,7 @@ import {
   getAllSafes,
   importSafes,
   isValidSafeAddress,
+  MAX_IMPORT_SIZE,
   nameInUse,
   removeSafe
 } from 'multisig/savedSafes';
@@ -50,6 +52,10 @@ const cachedBalances = (card: any): SafeCard | null => {
     quorum: quorum(card.quorum),
     boardSize: quorum(card.boardSize),
     worthUsd: finite(card.worthUsd) ? card.worthUsd : 0,
+    // Kept with the tokens it speaks of (X-7cda0ba60d).
+    ...(card.tokensNotRead === null || finite(card.tokensNotRead)
+      ? { tokensNotRead: card.tokensNotRead }
+      : {}),
     // What runs at the address, and who owns it, belong to the numbers read
     // with them: without them a contract running other code, or one a wallet
     // can replace alone, showed as a safe in good standing until the next
@@ -313,6 +319,11 @@ export const Safes = () => {
     if (!file) return;
     setError('');
     setNotice('');
+    // Refused before it is read: reading a huge file froze the tab.
+    if (file.size > MAX_IMPORT_SIZE) {
+      setError('That file is too large to be a list of safes.');
+      return;
+    }
     try {
       const { added, skipped, renamed, named, namesMarked } = importSafes(
         await file.text()
@@ -487,23 +498,31 @@ export const Safes = () => {
 
               <dl className='mt-4 flex items-start justify-between gap-6 text-sm'>
                 <div>
-                  <dt className='text-xs text-[#6B7280]'>
-                    {primary ? primary.identifier : 'EGLD'}
-                  </dt>
+                  {/* The EGLD always, and a token only under it: anyone can
+                      send a safe a token, under a name and in an amount of
+                      their choosing, and one used to take the EGLD's place on
+                      the card (F-fbdd3a851c, 21 Dec 2026). */}
+                  <dt className='text-xs text-[#6B7280]'>EGLD</dt>
                   <dd className='mt-1 text-white'>
-                    {card
-                      ? primary
-                        ? primary.amount.toLocaleString('en-US', {
-                            maximumFractionDigits: 0
-                          })
-                        : card.egld.toFixed(2)
-                      : '...'}
-                    {primary?.valueUsd ? (
-                      <span className='ml-1.5 text-xs text-[#6B7280]'>
-                        {formatUsd(primary.valueUsd)}
-                      </span>
-                    ) : null}
+                    {card ? card.egld.toFixed(2) : '...'}
                   </dd>
+                  {primary && (
+                    <>
+                      <dt className='mt-2 text-xs text-[#6B7280]'>
+                        {primary.identifier}
+                      </dt>
+                      <dd className='mt-1 text-white'>
+                        {primary.amount.toLocaleString('en-US', {
+                          maximumFractionDigits: 0
+                        })}
+                        <span className='ml-1.5 text-xs text-[#6B7280]'>
+                          {primary.valueUsd
+                            ? formatUsd(primary.valueUsd)
+                            : 'no price known'}
+                        </span>
+                      </dd>
+                    </>
+                  )}
                 </div>
                 <div className='text-right'>
                   <dt className='text-xs text-[#6B7280]'>Signatures needed</dt>
@@ -532,6 +551,17 @@ export const Safes = () => {
                   </dd>
                 </div>
               </dl>
+
+              {/* The token read stopped at its limit: a token past it, maybe
+                  the one this card would lead with, is not on it
+                  (X-7cda0ba60d, 21 Dec 2026). */}
+              {card &&
+                card.tokensNotRead !== undefined &&
+                card.tokensNotRead !== 0 && (
+                  <p className='mt-3 text-xs text-[#FBBF24]'>
+                    {tokensNotReadLine(card.tokens.length, card.tokensNotRead)}
+                  </p>
+                )}
 
               {/* The same line as the safe's own page, before anyone funds it. */}
               {card?.identity === 'other' && (

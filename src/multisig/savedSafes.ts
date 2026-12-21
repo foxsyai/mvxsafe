@@ -13,6 +13,13 @@ const STORAGE_KEY = 'mvxsafe.savedSafes';
 export const MAX_SAFES = 500;
 
 /**
+ * Room for a full list of safes and some 50,000 names: a bigger file is
+ * refused before it is parsed, which froze the tab (X-c1db54d32a, 21 Dec
+ * 2026). In characters, and in bytes for the file picker.
+ */
+export const MAX_IMPORT_SIZE = 5_000_000;
+
+/**
  * An erd1 address with a valid checksum. The old pattern accepted any 58
  * lowercase characters, so a mistyped address was added and then simply never
  * loaded (web audit WEB-04, 7 Oct 2026).
@@ -145,6 +152,9 @@ export const importSafes = (
   named?: number;
   namesMarked?: number;
 } => {
+  if (text.length > MAX_IMPORT_SIZE) {
+    throw new Error('That file is too large to be a list of safes.');
+  }
   let parsed: any;
   try {
     parsed = JSON.parse(text);
@@ -156,9 +166,13 @@ export const importSafes = (
     throw new Error('That file holds no list of safes.');
   }
 
-  const names = mergeLabels(parsed?.labels);
-
   const list = read();
+  // A name already on a saved safe is in use too (X-6338117a26).
+  const names = mergeLabels(
+    parsed?.labels,
+    list.map((safe) => safe.name)
+  );
+
   const known = new Set(list.map((safe) => safe.address));
   let added = 0;
   let skipped = 0;
