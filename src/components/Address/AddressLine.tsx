@@ -19,7 +19,10 @@ interface AddressLineProps {
   address: string;
   /** Show the whole address rather than the shortened form. */
   short?: boolean;
-  /** Offer the pencil that sets a name. Off where it would clutter. */
+  /**
+   * Offer the pencil that sets a name. Off where it would clutter; a line that
+   * shows a name always offers it, to change or remove that name.
+   */
   nameable?: boolean;
   className?: string;
 }
@@ -120,6 +123,9 @@ export const AddressLine = ({
       <span
         className={`inline-flex items-center gap-2 ${className}`}
         onClick={(event) => event.stopPropagation()}
+        // The line can sit in a card that opens on Enter or Space: typing a
+        // name is not opening it.
+        onKeyDown={(event) => event.stopPropagation()}
       >
         <input
           autoFocus
@@ -239,7 +245,11 @@ export const AddressLine = ({
         )}
       </button>
 
-      {nameable && (
+      {/* Wherever a name is shown, it can be changed or removed there: a
+          false one from an import file stayed for good on the lines that
+          offer no pencil, such as a safe's owner or the history
+          (X-67e7fcbcf1, 21 Dec 2026). */}
+      {(nameable || Boolean(label)) && (
         <button
           type='button'
           onClick={(event) => {
