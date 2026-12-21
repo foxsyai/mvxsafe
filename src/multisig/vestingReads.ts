@@ -221,6 +221,8 @@ export interface HeldCancelKey {
   vesting: VestingState | null;
   /** True when the vesting could not be read just now: not a fact about mvxvest (VFM-02). */
   unread?: boolean;
+  /** True while its vesting has not been asked for: nothing is known of it yet. */
+  notRead?: boolean;
 }
 
 /** Every key read, and whether the API's window ended the list. */
@@ -231,14 +233,100 @@ const KEYS_PAGE = 1000;
 const KEYS_WINDOW = 10000;
 
 /**
+ * How many keys have their vesting read without anyone asking. Anyone can send
+ * a safe cancel keys of their own, and 1,000 of them were 2,000 views ahead of
+ * every other read of the page (audit of 21 Dec 2026, F-153515b06a).
+ */
+export const KEYS_READ_UNASKED = 20;
+/**
+ * How many keys are read side by side. The queue serves reads in the order they
+ * are asked, so a read the page asks for meanwhile, such as a card's checks,
+ * waits behind this many views at most, not behind all of them.
+ */
+const KEYS_SIDE_BY_SIDE = 2;
+
+export interface CancelKeyReadOptions {
+  /** Read the vestings of at most this many keys not read yet. Default: all. */
+  vestingsOf?: number;
+  /** Asked before each key: false stops the reading (the page was closed). */
+  alive?: () => boolean;
+  /** The list each time it is known better: listed, then key after key. */
+  onProgress?: (keys: HeldCancelKeyList) => void;
+}
+
+const withMore = (
+  keys: HeldCancelKey[],
+  more?: boolean
+): HeldCancelKeyList => {
+  const list: HeldCancelKeyList = [...keys];
+  if (more) list.more = true;
+  return list;
+};
+
+/** One key with its vesting, or with `unread` when that could not be read. */
+const keyWithVesting = async (
+  pin: VestingPin,
+  key: HeldCancelKey
+): Promise<HeldCancelKey> => {
+  try {
+    return {
+      identifier: key.identifier,
+      nonce: key.nonce,
+      vesting: await readVestingOfCancelKey(pin, key.nonce)
+    };
+  } catch {
+    return {
+      identifier: key.identifier,
+      nonce: key.nonce,
+      vesting: null,
+      unread: true
+    };
+  }
+};
+
+/**
+ * The same keys, with the vesting of the first `vestingsOf` of those not read
+ * yet read, a few at a time and in the list's order. A key left out keeps
+ * `notRead`.
+ */
+export const readCancelKeyVestings = async (
+  pin: VestingPin,
+  keys: HeldCancelKeyList,
+  {
+    vestingsOf = Infinity,
+    alive = () => true,
+    onProgress
+  }: CancelKeyReadOptions = {}
+): Promise<HeldCancelKeyList> => {
+  const current: HeldCancelKey[] = [...keys];
+  const wanted = current
+    .map((key, at) => (key.notRead ? at : -1))
+    .filter((at) => at >= 0)
+    .slice(0, vestingsOf);
+  let next = 0;
+  const worker = async () => {
+    while (next < wanted.length && alive()) {
+      const at = wanted[next++];
+      current[at] = await keyWithVesting(pin, current[at]);
+      if (alive()) onProgress?.(withMore(current, keys.more));
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(KEYS_SIDE_BY_SIDE, wanted.length) }, worker)
+  );
+  return withMore(current, keys.more);
+};
+
+/**
  * The pinned mvxvest's cancel keys this safe holds, every one of them (audits
  * VFM-01, VCD-04: a safe that created more than 100 cancelable vestings holds
- * more than 100 keys), each with its vesting. `more` is true when the API's
- * window of 10,000 was reached.
+ * more than 100 keys), with the vestings of the first `vestingsOf` read (all by
+ * default). `more` is true when the API's window of 10,000 was reached.
  */
 export const readHeldCancelKeys = async (
   pin: VestingPin,
-  safe: string
+  safe: string,
+  options: CancelKeyReadOptions = {}
 ): Promise<HeldCancelKeyList> => {
   const nfts: { identifier: string; nonce: number }[] = [];
   let more = false;
@@ -251,24 +339,49 @@ export const readHeldCancelKeys = async (
     if (page.length < KEYS_PAGE) break;
     if (from + KEYS_PAGE >= KEYS_WINDOW) more = true;
   }
-  const keys: HeldCancelKeyList = await Promise.all(
-    nfts.map(async (nft) => {
-      try {
-        return {
-          identifier: nft.identifier,
-          nonce: Number(nft.nonce),
-          vesting: await readVestingOfCancelKey(pin, Number(nft.nonce))
-        };
-      } catch {
-        return {
-          identifier: nft.identifier,
-          nonce: Number(nft.nonce),
-          vesting: null,
-          unread: true
-        };
-      }
-    })
+  const listed = withMore(
+    nfts.map((nft) => ({
+      identifier: nft.identifier,
+      nonce: Number(nft.nonce),
+      vesting: null,
+      notRead: true
+    })),
+    more
   );
-  if (more) keys.more = true;
-  return keys;
+  if (options.alive?.() !== false) options.onProgress?.(listed);
+  return readCancelKeyVestings(pin, listed, options);
+};
+
+/**
+ * One cancel key named by its identifier, as the safe holds it: the
+ * collection's, with a nonce, and held by the safe now. Null when the safe
+ * does not hold it; throws when that could not be read. Its vesting is left to
+ * readVestingOfCancelKey. A key past the API's window of 10,000, or among
+ * thousands sent by strangers, can still be cancelled (F-84801e5b93).
+ */
+export const readHeldCancelKey = async (
+  pin: VestingPin,
+  safe: string,
+  identifier: string
+): Promise<{ identifier: string; nonce: number } | null> => {
+  const prefix = `${pin.cancelKey}-`;
+  const hex = identifier.startsWith(prefix)
+    ? identifier.slice(prefix.length)
+    : '';
+  if (!/^[0-9a-f]{2,16}$/.test(hex) || hex.length % 2) return null;
+  const nonce = Number(BigInt(`0x${hex}`));
+  if (!Number.isSafeInteger(nonce) || nonce < 1) return null;
+  try {
+    const held = await api<{ identifier?: string; balance?: string }>(
+      `/accounts/${safe}/nfts/${identifier}`
+    );
+    if (held?.identifier !== identifier) return null;
+    if (held.balance !== undefined && BigInt(held.balance) < 1n) return null;
+  } catch (failure) {
+    if (/answered 404/.test(String((failure as Error)?.message ?? ''))) {
+      return null;
+    }
+    throw failure;
+  }
+  return { identifier, nonce };
 };
