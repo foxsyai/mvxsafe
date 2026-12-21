@@ -131,8 +131,9 @@ const OWN_KEY = 'mvxsafe.ownLabels';
 const OLD_IMPORTED_KEY = 'mvxsafe.importedLabels';
 let ownParsed: { raw: string; set: Set<string> } | null = null;
 // The set worked out before one was stored, with the names and the old list
-// it came from: one the browser will not store is not worked out and written
-// again on every lookup (re-review of the merged fixes, 21 Dec 2026).
+// it came from, when the browser refused to store it: it is not worked out and
+// written again on every lookup, only when names are imported (re-review of
+// the merged fixes, 21 Dec 2026).
 type Seed = { names: string | null; old: string | null; set: Set<string> };
 let seed: Seed | null = null;
 
@@ -168,6 +169,18 @@ const writeOwn = (set: Set<string>): boolean => {
  * every name already stored is the visitor's own unless the old list of
  * imported names has it; that set is stored, and the old list removed.
  */
+/** Stores the set worked out first, and drops the old list once it is. */
+const storeSeed = (seeded: Set<string>): boolean => {
+  if (!writeOwn(seeded)) return false;
+  seed = null;
+  try {
+    window.localStorage.removeItem(OLD_IMPORTED_KEY);
+  } catch {
+    // Not read again once the set is stored.
+  }
+  return true;
+};
+
 const ownSet = (): Set<string> => {
   let raw: string | null = null;
   try {
@@ -189,14 +202,7 @@ const ownSet = (): Set<string> => {
     const seeded = new Set(
       Object.keys(lookup()).filter((address) => !imported.has(address))
     );
-    seed = { names, old, set: seeded };
-    if (writeOwn(seeded)) {
-      try {
-        window.localStorage.removeItem(OLD_IMPORTED_KEY);
-      } catch {
-        // Not read again once the set is stored.
-      }
-    }
+    if (!storeSeed(seeded)) seed = { names, old, set: seeded };
     return seeded;
   }
   if (ownParsed && ownParsed.raw === raw) return ownParsed.set;
@@ -213,10 +219,12 @@ const ownSet = (): Set<string> => {
 const storedOwnSet = (): Set<string> | null => {
   const own = ownSet();
   try {
-    return window.localStorage.getItem(OWN_KEY) === null ? null : own;
+    if (window.localStorage.getItem(OWN_KEY) !== null) return own;
   } catch {
     return null;
   }
+  // Refused before: tried once more, as names are about to be stored.
+  return storeSeed(own) ? own : null;
 };
 
 /** True when the address's name came from an import file, not the visitor. */

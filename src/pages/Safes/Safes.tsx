@@ -325,14 +325,8 @@ export const Safes = () => {
       return;
     }
     try {
-      const {
-        added,
-        skipped,
-        renamed,
-        named,
-        namesMarked,
-        namesNotStored
-      } = importSafes(await file.text());
+      const { added, skipped, renamed, named, namesMarked, namesNotStored } =
+        importSafes(await file.text());
       setSafes(getAllSafes());
       // The names of addresses are said too: they are shown in place of the
       // addresses, and one that clashed is marked (FIN-WEB-03).
