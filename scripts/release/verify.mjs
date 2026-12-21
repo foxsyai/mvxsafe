@@ -96,8 +96,14 @@ const main = async () => {
   }
   for (const { path, why } of problems) console.log(`  ${path} ${why}`);
   try {
+    // The site chooses this text: echo it only as "<commit> <network>", so no escape sequence it holds reaches
+    // the terminal (one could clear the screen, forge an OK line and hide the FAILED line: F-a74325ae21).
     const said = (await (await fetch(new URL('version.txt', site), { redirect: 'manual' })).text()).trim();
-    console.log(`\nThe site says it is "${said.slice(0, 80)}".`);
+    console.log(
+      /^[0-9a-f]{40} [a-z]+$/.test(said)
+        ? `\nThe site says it is "${said}".`
+        : '\nThe site has no version.txt of the form "<commit> <network>".'
+    );
   } catch {
     // Already reported above.
   }
