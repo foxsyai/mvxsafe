@@ -895,7 +895,7 @@ export const inspectCall = async (
   // "upgrade" replaces the code as upgradeContract does, under a name a
   // contract's own function could seem to have; the trial can call it a
   // failure. mvxsafe never proposes it (audit of 21 Dec 2026, X-322b711ba0).
-  const held =
+  let held =
     wire.carried > 0 ||
     badName.length > 0 ||
     badAfter.length > 0 ||
@@ -993,20 +993,36 @@ export const inspectCall = async (
     to !== safe &&
     !isSystemContract(to)
   ) {
+    let facts: AccountFacts | null = null;
     try {
-      const facts = await readAccountFacts(to);
-      if (facts.codeHash) {
-        checks.push(
-          facts.ownerAddress === safe
-            ? { tone: 'ok', text: 'The safe owns the contract it calls.' }
-            : {
-                tone: 'warn',
-                text: `The safe does not own the contract it calls; its owner is ${facts.ownerAddress || 'unknown'}. Owner-only functions will refuse it.`
-              }
-        );
-      }
+      facts = await readAccountFacts(to);
     } catch {
-      // Unknown owner: nothing claimed either way.
+      // Said below: neither the code nor the owner is known.
+    }
+    if (!facts) {
+      checks.push({
+        tone: 'warn',
+        text: 'The contract it calls could not be read just now: whether it holds code, and who owns it, is not known. Refresh before signing.'
+      });
+    } else if (!facts.codeHash) {
+      // The form refuses it (CallForm noCode). A contract's address follows
+      // from its deployer and nonce, so code can be put there after the
+      // signatures, and the call then runs it (audit of 21 Dec 2026,
+      // X-1a24c64c4c).
+      checks.push({
+        tone: 'bad',
+        text: `There is no contract at ${to}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out, and the call would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
+      });
+      held = true;
+    } else {
+      checks.push(
+        facts.ownerAddress === safe
+          ? { tone: 'ok', text: 'The safe owns the contract it calls.' }
+          : {
+              tone: 'warn',
+              text: `The safe does not own the contract it calls; its owner is ${facts.ownerAddress || 'unknown'}. Owner-only functions will refuse it.`
+            }
+      );
     }
   }
 
