@@ -116,29 +116,26 @@ const write = (labels: Labels) => {
 
 export const getLabels = (): Labels => read();
 
-// The addresses whose name came from an import file and that the visitor has
-// not saved as their own since. A name is shown in place of its address, so
-// one written by whoever wrote the file says so beside it, clash or no clash
-// (X-6338117a26, 21 Dec 2026). Kept apart from the names, so the export file
-// and every reader of the names stay as they were; parsed once per stored
-// text, like the names (BRW-04).
-const IMPORTED_KEY = 'mvxsafe.importedLabels';
-let importedParsed: { raw: string | null; set: Set<string> } | null = null;
+// The addresses whose name the visitor saved. Every other name came from an
+// import file and says so beside it, clash or no clash (X-6338117a26, 21 Dec
+// 2026). Kept this way round so that the mark fails closed: a write that is
+// lost leaves a name marked imported, never a name from a file read as the
+// visitor's own. A list of the imported names, written after them, was lost
+// when a large file filled the storage, and every name in it read as the
+// visitor's (review of the merged fixes, 21 Dec 2026). Kept apart from the
+// names, so the export file and every reader of the names stay as they were;
+// parsed once per stored text, like the names (BRW-04).
+const OWN_KEY = 'mvxsafe.ownLabels';
+// The list of imported names the first version kept: read once, to tell which
+// names stored before were the visitor's own, then removed.
+const OLD_IMPORTED_KEY = 'mvxsafe.importedLabels';
+let ownParsed: { raw: string; set: Set<string> } | null = null;
 
-/** The stored set, shared: not to be changed in place. */
-const importedSet = (): Set<string> => {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(IMPORTED_KEY);
-  } catch {
-    return new Set();
-  }
-  if (importedParsed && importedParsed.raw === raw) return importedParsed.set;
-  let set = new Set<string>();
+const addressesIn = (raw: string | null): Set<string> => {
   try {
     const value: unknown = raw ? JSON.parse(raw) : [];
     if (Array.isArray(value)) {
-      set = new Set(
+      return new Set(
         value.filter(
           (address): address is string =>
             typeof address === 'string' && ADDRESS.test(address)
@@ -146,23 +143,76 @@ const importedSet = (): Set<string> => {
       );
     }
   } catch {
-    // Unreadable: no name is shown as imported.
+    // Unreadable: no name is the visitor's own.
   }
-  importedParsed = { raw, set };
+  return new Set();
+};
+
+/** False when the browser refused to store it. */
+const writeOwn = (set: Set<string>): boolean => {
+  try {
+    window.localStorage.setItem(OWN_KEY, JSON.stringify([...set]));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The stored set, shared: not to be changed in place. Before there is one,
+ * every name already stored is the visitor's own unless the old list of
+ * imported names has it; that set is stored, and the old list removed.
+ */
+const ownSet = (): Set<string> => {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(OWN_KEY);
+  } catch {
+    return new Set();
+  }
+  if (raw === null) {
+    let old: string | null = null;
+    try {
+      old = window.localStorage.getItem(OLD_IMPORTED_KEY);
+    } catch {
+      // Read as no old list.
+    }
+    const imported = addressesIn(old);
+    const seeded = new Set(
+      Object.keys(lookup()).filter((address) => !imported.has(address))
+    );
+    if (writeOwn(seeded)) {
+      try {
+        window.localStorage.removeItem(OLD_IMPORTED_KEY);
+      } catch {
+        // Not read again once the set is stored.
+      }
+    }
+    return seeded;
+  }
+  if (ownParsed && ownParsed.raw === raw) return ownParsed.set;
+  const set = addressesIn(raw);
+  ownParsed = { raw, set };
   return set;
 };
 
-const writeImported = (set: Set<string>) => {
+/**
+ * The stored set, or null when there is none and it cannot be stored. Names
+ * from a file are stored only beside a stored set: without one, the next read
+ * would take every name there for the visitor's own.
+ */
+const storedOwnSet = (): Set<string> | null => {
+  const own = ownSet();
   try {
-    window.localStorage.setItem(IMPORTED_KEY, JSON.stringify([...set]));
+    return window.localStorage.getItem(OWN_KEY) === null ? null : own;
   } catch {
-    // A browser that refuses storage does not remember the names either.
+    return null;
   }
 };
 
 /** True when the address's name came from an import file, not the visitor. */
 export const isImported = (address: string): boolean =>
-  importedSet().has(address) && getLabel(address) !== '';
+  getLabel(address) !== '' && !ownSet().has(address);
 
 export const getLabel = (address: string): string => {
   const labels = lookup();
@@ -216,12 +266,10 @@ export const labelInUse = (address: string, label: string): boolean => {
   const key = nameKey(safeLabel(label));
   if (!key) return false;
   const labels = lookup();
-  const imported = importedSet();
+  const own = ownSet();
   return Object.keys(labels).some(
     (other) =>
-      other !== address &&
-      !imported.has(other) &&
-      nameKey(labels[other]) === key
+      other !== address && own.has(other) && nameKey(labels[other]) === key
   );
 };
 
@@ -235,9 +283,9 @@ export const labelInUse = (address: string, label: string): boolean => {
  */
 export const setLabel = (address: string, label: string): string => {
   if (!ADDRESS.test(address)) return '';
+  const own = new Set(ownSet());
   const labels = read();
   const shown = safeLabel(label);
-  const imported = new Set(importedSet());
   if (shown) {
     if (labelInUse(address, shown)) return '';
     const key = nameKey(shown);
@@ -251,8 +299,13 @@ export const setLabel = (address: string, label: string): string => {
     labels[address] = shown;
   } else delete labels[address];
   write(labels);
-  // Saved by the visitor: the name is theirs now, wherever it came from.
-  if (imported.delete(address)) writeImported(imported);
+  // Saved by the visitor: the name is theirs now, wherever it came from. A
+  // write refused here leaves it marked imported, the safe side.
+  if (shown ? !own.has(address) : own.has(address)) {
+    if (shown) own.add(address);
+    else own.delete(address);
+    writeOwn(own);
+  }
   // Components read this through a hook that listens for the event below, so a
   // name typed in one place appears everywhere at once.
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
@@ -265,8 +318,9 @@ export const setLabel = (address: string, label: string): string => {
  * is marked "(imported)", as a safe's name is (RED-05); without it two
  * addresses read the same on the page (FIN-WEB-03, 5 Dec 2026). A name the
  * visitor gave an address is never replaced. The names of the saved safes
- * (`alsoTaken`) count as in use too, and every name added is kept as imported
- * until the visitor saves it (X-6338117a26, 21 Dec 2026).
+ * (`alsoTaken`) count as in use too, and every name added reads as imported
+ * until the visitor saves it (X-6338117a26, 21 Dec 2026): only the visitor's
+ * own are listed, so nothing is written for a name from a file but the name.
  *
  * The marks tried are remembered (freeName): trying them all again from the
  * first for every name made a file of n names that clash cost n * n / 2
@@ -277,9 +331,11 @@ export const mergeLabels = (
   alsoTaken: string[] = []
 ): { added: number; marked: number } => {
   const fresh = clean(incoming);
+  const stored = storedOwnSet();
+  if (!stored) return { added: 0, marked: 0 };
+  const own = new Set(stored);
   const labels = read();
   const taken = new Set([...Object.values(labels), ...alsoTaken].map(nameKey));
-  const imported = new Set(importedSet());
   const nextAttempt = new Map<string, number>();
   let added = 0;
   let marked = 0;
@@ -288,12 +344,16 @@ export const mergeLabels = (
     const label = freeName(wanted, taken, nextAttempt);
     if (label !== wanted) marked++;
     labels[address] = label;
-    imported.add(address);
+    own.delete(address);
     taken.add(nameKey(label));
     added++;
   }
+  // An address the visitor once named, whose name is gone, is not theirs to
+  // name any more: taken off first, or nothing is stored.
+  if (own.size !== stored.size && !writeOwn(own)) {
+    return { added: 0, marked: 0 };
+  }
   write(labels);
-  writeImported(imported);
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
   return { added, marked };
 };
