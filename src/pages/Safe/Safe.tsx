@@ -495,7 +495,9 @@ const SafeView = ({ address }: { address: string }) => {
   // replaces the code of, and where its new code is. A transaction of this tab
   // forgot only the safe, so after an upgrade the target's old code came back
   // from the cache, and an upgrade back to it read as one that "changes no
-  // code" (X-c274e131f8, 21 Dec 2026).
+  // code" (X-c274e131f8, 21 Dec 2026). And every other account a card's checks
+  // name as read, a deploy's source or the contract a call goes to; never ''
+  // which every cached read would match (review of the merged fixes).
   const checksSeen = useRef(cardChecks);
   useEffect(() => {
     checksSeen.current = cardChecks;
@@ -503,9 +505,14 @@ const SafeView = ({ address }: { address: string }) => {
   const forgetReads = useCallback(() => {
     forget(address);
     for (const answer of Object.values(checksSeen.current)) {
-      if (answer?.upgrade) {
-        forget(answer.upgrade.target);
-        forget(answer.upgrade.source);
+      const read = [
+        ...(answer?.upgrade
+          ? [answer.upgrade.target, answer.upgrade.source]
+          : []),
+        ...(answer?.accountsRead ?? [])
+      ];
+      for (const account of new Set(read)) {
+        if (account) forget(account);
       }
     }
   }, [address]);

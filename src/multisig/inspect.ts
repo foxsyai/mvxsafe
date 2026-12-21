@@ -105,6 +105,12 @@ export interface Inspection {
   failed?: boolean;
   /** A check found what no board should sign: Sign and Carry it out stay held. */
   hold?: boolean;
+  /**
+   * The accounts besides the safe whose code and owner the checks read, for
+   * the page to let go of when it checks again (review of the merged fixes,
+   * X-c274e131f8, 21 Dec 2026).
+   */
+  accountsRead?: string[];
   /** For a vesting action: every vesting it creates, or the key it cancels with. */
   vesting?: VestingDetails;
   /**
@@ -356,6 +362,7 @@ export const inspectUpgrade = async (
   return {
     checks,
     ...(sourceEmpty ? { hold: true } : {}),
+    accountsRead: [target, source].filter(Boolean),
     upgrade: {
       target,
       source,
@@ -392,6 +399,7 @@ export const inspectDeploy = async (
   const safeShard = shardOf(safe);
   const sourceShard = source ? shardOf(source) : -1;
   const perform = performPlan({ name: 'SCDeployFromSource' });
+  const accountsRead = source ? [source] : [];
   const checks: Check[] = [
     sourceShard === safeShard
       ? {
@@ -415,7 +423,7 @@ export const inspectDeploy = async (
       tone: 'bad',
       text: "The source's code could not be read just now, so what the new contract would run is not shown. Check again before signing."
     });
-    return { checks, perform, failed: true };
+    return { checks, perform, failed: true, accountsRead };
   }
   if (facts.codeHashMismatch) {
     checks.push({
@@ -448,7 +456,12 @@ export const inspectDeploy = async (
       text: `The new contract gets the source's code, hash ${facts.codeHash}, which ${facts.ownerAddress === safe ? 'only this board can change' : 'nobody can change: the source is not upgradeable'}.`
     });
   }
-  return { checks, perform, ...(facts.codeHash ? {} : { hold: true }) };
+  return {
+    checks,
+    perform,
+    ...(facts.codeHash ? {} : { hold: true }),
+    accountsRead
+  };
 };
 
 // --- calls -------------------------------------------------------------------
@@ -1023,6 +1036,7 @@ export const inspectCall = async (
   // One that could not be read is red and held, as an upgrade's is, and the
   // card offers to check it again (review of the merged fixes, 21 Dec 2026).
   let unread = false;
+  const accountsRead: string[] = [];
   if (
     to &&
     !pinnedVesting &&
@@ -1030,6 +1044,7 @@ export const inspectCall = async (
     to !== safe &&
     !isSystemContract(to)
   ) {
+    accountsRead.push(to);
     let facts: AccountFacts | null = null;
     try {
       facts = await readAccountFacts(to);
@@ -1082,6 +1097,7 @@ export const inspectCall = async (
     Address.newFromBech32(receiver).isSmartContract() &&
     !isSystemContract(receiver)
   ) {
+    accountsRead.push(receiver);
     let facts: AccountFacts | null = null;
     try {
       facts = await readAccountFacts(receiver);
@@ -1133,7 +1149,8 @@ export const inspectCall = async (
       checks,
       perform,
       ...(held ? { hold: true } : {}),
-      ...(unread ? { failed: true } : {})
+      ...(unread ? { failed: true } : {}),
+      ...(accountsRead.length ? { accountsRead } : {})
     };
   // A vesting action's own lines are the only ones that change with the time.
   const before = checks.slice(0, vestingFrom);
