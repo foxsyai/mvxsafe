@@ -96,15 +96,16 @@ const card = (actionId: number) => ({
   quorumReached: false
 });
 
-/** The Sign button of the card that holds this sentence. */
-const signOf = (actionId: number) => {
+/** A button of the card that holds this sentence: Sign unless named. */
+const signOf = (actionId: number, name = 'Sign') => {
   const sentence = screen.getAllByText(`Proposal number ${actionId}`)[0];
   let box: HTMLElement | null = sentence;
   while (box && !box.querySelector('button')) box = box.parentElement;
   return [...box!.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Sign'
+    (button) => button.textContent === name
   ) as HTMLButtonElement;
 };
+const discardOf = (actionId: number) => signOf(actionId, 'Discard');
 
 const settle = async (ms: number) => {
   await act(async () => {
@@ -126,14 +127,14 @@ const renderPage = async () => {
 
 const { readCardChecks: realChecks } = jest.requireActual('multisig/reads');
 
-/** The checks of #7 wait for the test; the others are the real ones. */
+/** The checks of the cards named wait for the test; the others are the real ones. */
 let answerSeven: () => Promise<void>;
 let answerSix: () => Promise<void>;
-const holdChecksOf = (held: number) => {
+const holdChecksOf = (...held: number[]) => {
   (readCardChecks as jest.Mock)
     .mockReset()
     .mockImplementation((safe: string, action: { actionId: number }) => {
-      if (action.actionId !== held) return realChecks(safe, action);
+      if (!held.includes(action.actionId)) return realChecks(safe, action);
       return new Promise((resolve) => {
         const answer = async () => {
           const found = await realChecks(safe, action);
@@ -148,7 +149,7 @@ const holdChecksOf = (held: number) => {
           });
           await settle(0);
         };
-        if (held === 7) answerSeven = answer;
+        if (action.actionId === 7) answerSeven = answer;
         else answerSix = answer;
       });
     });
@@ -198,4 +199,26 @@ test('the upper card growing over a card that can be signed holds the buttons a 
   await settle(1600);
   expect(signOf(7)).toBeEnabled();
   expect(signOf(6)).toBeEnabled();
+});
+
+// A card whose checks are still due is not a dead card: its Discard (no
+// signature on it) and its Remove my signature are live (review of #53).
+test('the upper card growing over a card still being checked holds its live buttons too', async () => {
+  (readPendingActions as jest.Mock).mockResolvedValue([
+    card(7),
+    { ...card(6), signerCount: 0, signers: [] }
+  ]);
+  holdChecksOf(7, 6);
+  await renderPage();
+  expect(signOf(7)).toBeDisabled();
+  expect(signOf(6)).toBeDisabled();
+  expect(discardOf(6)).toBeEnabled();
+  await answerSeven();
+  expect(screen.getByText('A second line the checks brought.')).toBeVisible();
+  // The card below has just moved, and the Sign of the one above is new.
+  expect(signOf(7)).toBeDisabled();
+  expect(discardOf(6)).toBeDisabled();
+  await settle(1600);
+  expect(signOf(7)).toBeEnabled();
+  expect(discardOf(6)).toBeEnabled();
 });
