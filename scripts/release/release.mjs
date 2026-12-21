@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -63,8 +64,14 @@ export const DEFAULT_KEY_FILE = join(homedir(), '.config', 'foxleague-agent', 'r
 /** Where keygen puts a new key. */
 export const NEW_KEY_FILE = join(homedir(), '.config', 'mvxsafe', 'release-key.pem');
 
+// Replace refs off: with them, git would read another commit, tree or file for the tag's, and the build's
+// dependencies run as the user who can write them (F-3719e25be0).
 const git = (args, cwd = REPO) =>
-  execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 64 << 20 }).trim();
+  execFileSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    maxBuffer: 64 << 20,
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' }
+  }).trim();
 
 const run = (command, args, cwd) =>
   execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, CI: 'true' } });
@@ -163,20 +170,29 @@ const checkTag = (version) => {
  * too: run the tool from a clean checkout of main (docs/RELEASING.md).
  */
 const TOOL_PATHS = ['scripts/release', 'package.json'];
-const checkTool = (tag, when) => {
+// The tag is named in the messages; `commit` is what checkTag resolved it to, once, so moving the tag after
+// that changes nothing here (F-3719e25be0).
+const checkTool = (tag, commit, when) => {
   const stray = git(['status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--', ...TOOL_PATHS]);
   let differs = Boolean(stray);
   try {
-    git(['diff', '--quiet', tag, '--', ...TOOL_PATHS]);
+    git(['diff', '--quiet', commit, '--', ...TOOL_PATHS]);
     // Both commands above compare the index for a file flagged skip-worktree or assume-unchanged, whatever
-    // its bytes on disk, and the build runs as the user who can set those flags (F-3719e25be0). So the bytes
-    // of every file the tag holds there are hashed as they are on disk and compared with the tag's blobs; a
-    // missing file throws.
-    const held = git(['ls-tree', '-r', '--full-tree', tag, '--', ...TOOL_PATHS])
+    // its bytes on disk, and the build runs as the user who can set those flags (F-3719e25be0). So every file
+    // the commit holds there must be a plain file on disk, under real folders (a link hashes as what it points
+    // to), and its bytes must hash to the commit's blob; a missing file throws.
+    const held = git(['ls-tree', '-r', '--full-tree', commit, '--', ...TOOL_PATHS])
       .split('\n')
-      .map((line) => line.match(/^\d+ blob ([0-9a-f]+)\t(.+)$/));
+      .map((line) => line.match(/^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/));
     if (held.length === 0 || held.some((entry) => !entry)) differs = true;
     else {
+      for (const [, , path] of held) {
+        const parts = path.split('/');
+        parts.forEach((_, at) => {
+          const stat = lstatSync(join(REPO, ...parts.slice(0, at + 1)));
+          if (at < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) differs = true;
+        });
+      }
       const onDisk = git(['hash-object', '--no-filters', '--', ...held.map((entry) => entry[2])]).split('\n');
       if (onDisk.join('\n') !== held.map((entry) => entry[1]).join('\n')) differs = true;
     }
@@ -234,7 +250,7 @@ const build = async (version, options) => {
   if (notes.length > MAX_NOTES_CHARS) throw new Error(`the release notes are longer than ${MAX_NOTES_CHARS} characters`);
 
   const { tag, commit, keyPem, time } = checkTag(version);
-  checkTool(tag, 'before the build');
+  checkTool(tag, commit, 'before the build');
   const keyFile = resolve(options.key ?? DEFAULT_KEY_FILE);
   const keyText = readFileSync(keyFile, 'utf8');
   // Checked before the build, from the public half; the passphrase is asked
@@ -296,7 +312,7 @@ const build = async (version, options) => {
     };
     const bytes = manifestBytes(manifest);
     parseManifest(bytes);
-    checkTool(tag, 'after the build');
+    checkTool(tag, commit, 'after the build');
     const locked = isSealedKey(keyText) || isEncryptedPkcs8(keyText);
     const passphrase = locked ? await askHidden('The release key passphrase: ') : undefined;
     let privateKey;
