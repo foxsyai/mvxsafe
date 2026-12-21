@@ -694,6 +694,9 @@ export const nestedBuiltInChecks = (
   ];
 };
 
+/** A function name as a check line shows it: bare when a contract can have it, quoted otherwise. */
+const shownName = (name: string) => (ENDPOINT.test(name) ? name : quoted(name));
+
 /**
  * The function named after a token transfer with "@" in it, or a name no
  * contract can have. The node builds the call after the transfer as that raw
@@ -712,7 +715,7 @@ export const nestedNameChecks = (name: string, args: Uint8Array[]): Check[] => {
         tone: 'bad',
         text: wire.unreadable
           ? `The function it names after the token transfer has "@" in it, followed by ${count} that no node can read. It would fail, or do what nobody can tell from here. mvxsafe never proposes such a name. Sign and Carry it out are held.`
-          : `The function it names after the token transfer has "@" in it: a node can split it there and call ${visible(textOf(wire.endpoint))} with ${count} hidden in the name, as the sentence above says, not the name shown. mvxsafe never proposes such a name. Sign and Carry it out are held.`
+          : `The function it names after the token transfer has "@" in it: a node can split it there and call ${shownName(textOf(wire.endpoint))} with ${count} hidden in the name, as the sentence above says, not the name shown. mvxsafe never proposes such a name. Sign and Carry it out are held.`
       }
     ];
   }
