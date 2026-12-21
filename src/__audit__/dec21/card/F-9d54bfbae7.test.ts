@@ -139,8 +139,7 @@ describe('a "@" in the function called after a token transfer', () => {
       const inspection = await inspectAction(action, SAFE);
       expect(
         red(inspection.checks).some(
-          (check) =>
-            check.text.includes(builtIn) && /built-in/.test(check.text)
+          (check) => check.text.includes(builtIn) && /built-in/.test(check.text)
         )
       ).toBe(true);
     });

@@ -14,8 +14,8 @@ import {
   formatUnits,
   metadataChanges,
   metadataOf,
-  readTokenOperation,
   quoted,
+  readTokenOperation,
   toBigInt,
   tokenInCall,
   visible
@@ -684,10 +684,7 @@ export const nestedBuiltInChecks = (
  * 2026, F-9d54bfbae7, X-0cb9bb7a81 and X-d24830a698). mvxsafe never proposes
  * either, and the card holds Sign, as it does for the action's own name.
  */
-export const nestedNameChecks = (
-  name: string,
-  args: Uint8Array[]
-): Check[] => {
+export const nestedNameChecks = (name: string, args: Uint8Array[]): Check[] => {
   const wire = wireAfterTransfer(name, args);
   if (!wire) return [];
   if (wire.carried > 0) {

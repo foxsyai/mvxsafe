@@ -44,11 +44,7 @@ const call = (to: string, endpoint: string, args: Uint8Array[]) => ({
 });
 
 const esdtTransfer = (to: string, after: string[]) =>
-  call(to, 'ESDTTransfer', [
-    u8(TOKEN),
-    Uint8Array.of(0x64),
-    ...after.map(u8)
-  ]);
+  call(to, 'ESDTTransfer', [u8(TOKEN), Uint8Array.of(0x64), ...after.map(u8)]);
 
 const nftTransfer = (receiver: string, after: string[]) =>
   call(SAFE, 'ESDTNFTTransfer', [
