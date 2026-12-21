@@ -12,6 +12,7 @@ import {
   mvxvestFor,
   Schedule,
   scheduleFromNative,
+  VESTING_LIMITS,
   VestingFacts,
   VestingPin
 } from './vesting';
@@ -54,10 +55,17 @@ interface AccountResponse {
 
 const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
 
+/** How many beneficiaries are read side by side (X-74268e8135). */
+const CONTRACTS_SIDE_BY_SIDE = 2;
+
 /**
  * Of these beneficiaries, the contracts the API says are payable by
  * contracts: mvxvest's claim key reaches them (audit VBD-02). A wallet needs
- * no read; a contract that could not be read is not counted.
+ * no read; a contract that could not be read is not counted. More distinct
+ * contracts than mvxvest takes in one batch are not read at all: the batch is
+ * refused whatever they answer, and a proposal of a hundred of them put a
+ * hundred reads ahead of every other card's checks. The others are read two
+ * at a time (X-74268e8135, X-a729e30236, 21 Dec 2026).
  */
 export const readPayableContracts = async (
   pin: VestingPin,
@@ -75,15 +83,27 @@ export const readPayableContracts = async (
       return false;
     }
   });
-  const answers = await Promise.all(
-    contracts.map((address) =>
-      api<AccountResponse>(`/accounts/${address}`).then(
-        (account) => (account?.isPayableBySmartContract ? address : ''),
-        () => ''
-      )
+  if (contracts.length > VESTING_LIMITS.contractBatch) return [];
+  const payable = new Set<string>();
+  let next = 0;
+  const worker = async () => {
+    while (next < contracts.length) {
+      const address = contracts[next++];
+      try {
+        const account = await api<AccountResponse>(`/accounts/${address}`);
+        if (account?.isPayableBySmartContract) payable.add(address);
+      } catch {
+        // Not read: not counted.
+      }
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(CONTRACTS_SIDE_BY_SIDE, contracts.length) },
+      worker
     )
   );
-  return answers.filter(Boolean);
+  return contracts.filter((address) => payable.has(address));
 };
 
 /**
