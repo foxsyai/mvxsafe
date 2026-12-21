@@ -808,11 +808,13 @@ const SafeView = ({ address }: { address: string }) => {
   // press would sign an action nobody read (FIN-WEB-07, 5 Dec 2026). So when
   // a place that held a card holds another, every button of the cards waits a
   // moment. Before the paint: the new order is never shown with live buttons.
-  // The same when a card grows or shrinks over one that could already be
-  // signed: its checks arrive after its sentence and add lines, every card
-  // under it moves and its own Sign comes alive in the same render
-  // (F-1ad714d4f8, 21 Dec 2026). Each place says which card it holds, what
-  // its checks show and whether its Sign waits for them no more.
+  // The same when a card grows or shrinks over one with a live button: its
+  // checks arrive after its sentence and add lines, every card under it moves
+  // and its own Sign comes alive in the same render (F-1ad714d4f8, 21 Dec
+  // 2026). A card still being checked has live buttons too: Discard when
+  // nobody signed it, Remove my signature when the visitor did (review of
+  // #53). Each place says which card it holds, what its checks show and
+  // whether a button of it is live.
   const places = [
     ...(wanted ? [wanted] : []),
     ...cards.filter((listed) => listed.actionId !== wanted?.actionId)
@@ -828,8 +830,13 @@ const SafeView = ({ address }: { address: string }) => {
             answer.vesting ? 'vesting' : ''
           ].join('-')
         : 'waiting';
-      const ready = Boolean(answer) || !listed.checksDue;
-      return `${listed.actionId}:${shape}:${ready ? 'ready' : 'due'}`;
+      const live =
+        Boolean(answer) ||
+        !listed.checksDue ||
+        (canSign &&
+          (listed.signerCount === 0 ||
+            listed.signers.includes(account.address)));
+      return `${listed.actionId}:${shape}:${live ? 'live' : 'due'}`;
     })
     .join(',');
   const placesBefore = useRef('');
@@ -837,8 +844,8 @@ const SafeView = ({ address }: { address: string }) => {
   useLayoutEffect(() => {
     const parse = (text: string) =>
       (text ? text.split(',') : []).map((place) => {
-        const [id, shape, ready] = place.split(':');
-        return { id, shape, ready: ready === 'ready' };
+        const [id, shape, live] = place.split(':');
+        return { id, shape, live: live === 'live' };
       });
     const before = parse(placesBefore.current);
     const now = parse(places);
@@ -854,7 +861,7 @@ const SafeView = ({ address }: { address: string }) => {
         before
           .slice(place + 1)
           .some(
-            (below, at) => below.ready && now[place + 1 + at]?.id === below.id
+            (below, at) => below.live && now[place + 1 + at]?.id === below.id
           )
     );
     if (!moved && !grewOverLive) {
