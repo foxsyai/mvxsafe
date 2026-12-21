@@ -160,7 +160,7 @@ test("Sign waits for a card's checks, and a card shows before them", async () =>
   });
   // The upper card grows over the lower one, whose Discard is live (nobody
   // signed it), so the buttons first wait out a pause of 1.5 seconds
-  // (F-1ad714d4f8, audit of 21 Dec 2026, and the review of #53).
+  // (F-1ad714d4f8, audit of 21 Dec 2026; review of #53).
   await waitFor(
     () =>
       screen

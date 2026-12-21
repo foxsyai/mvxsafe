@@ -812,9 +812,10 @@ const SafeView = ({ address }: { address: string }) => {
   // checks arrive after its sentence and add lines, every card under it moves
   // and its own Sign comes alive in the same render (F-1ad714d4f8, 21 Dec
   // 2026). A card still being checked has live buttons too: Discard when
-  // nobody signed it, Remove my signature when the visitor did (review of
-  // #53). Each place says which card it holds, what its checks show and
-  // whether a button of it is live.
+  // nobody signed it (for a board member or a proposer) and Remove my
+  // signature when the visitor signed it (reviews of #53). Each place says
+  // which card it holds, what its checks show and whether a button of it is
+  // live.
   const places = [
     ...(wanted ? [wanted] : []),
     ...cards.filter((listed) => listed.actionId !== wanted?.actionId)
@@ -833,9 +834,8 @@ const SafeView = ({ address }: { address: string }) => {
       const live =
         Boolean(answer) ||
         !listed.checksDue ||
-        (canSign &&
-          (listed.signerCount === 0 ||
-            listed.signers.includes(account.address)));
+        (canPropose && listed.signerCount === 0) ||
+        (canSign && listed.signers.includes(account.address));
       return `${listed.actionId}:${shape}:${live ? 'live' : 'due'}`;
     })
     .join(',');
