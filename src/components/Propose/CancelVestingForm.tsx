@@ -184,8 +184,7 @@ export const CancelVestingForm = ({
                       <>
                         {' '}
                         stops vesting #{vesting.id}
-                        {vesting.label ? `, ${quoted(vesting.label)}` : ''},
-                        to{' '}
+                        {vesting.label ? `, ${quoted(vesting.label)}` : ''}, to{' '}
                         <span className='font-mono text-white'>
                           {vesting.beneficiary}
                         </span>
