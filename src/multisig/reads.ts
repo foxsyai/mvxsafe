@@ -1193,11 +1193,24 @@ export const readActionByNumber = async (
     (pending) => bulkFacts(pending, state as any),
     () => null
   );
+  // Without the full list, every number that is neither a card the page holds
+  // nor known to be finished was not read: the page's own count can be 0 for a
+  // list it never had, or one it read whole but shows in part (F-d915e3eb40).
+  let unread = olderUnread;
+  if (!bulk) {
+    const seen = new Set([actionId, ...known.map((other) => other.actionId)]);
+    const done = finished.get(address) ?? new Set<number>();
+    let notSeen = 0;
+    for (let id = 1; id <= last; id++) {
+      if (!seen.has(id) && !done.has(id)) notSeen++;
+    }
+    unread = Math.max(olderUnread, notSeen);
+  }
   const [checked] = withSeatChecks(
     [card],
     state,
     bulk ?? mergedCards(known, [card]),
-    bulk ? 0 : olderUnread
+    bulk ? 0 : unread
   );
   return { status: 'card', card: checked };
 };
