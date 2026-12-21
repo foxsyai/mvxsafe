@@ -70,6 +70,8 @@ test('names stored and every write after them refused: still imported', () => {
 });
 
 test("a visitor's name whose own record is refused shows imported, the safe side", () => {
+  // The record is there, as after any earlier visit; then it is refused.
+  expect(isImported(MEMBER)).toBe(false);
   refusedKey = 'mvxsafe.ownLabels';
   setLabel(MEMBER, 'Finance lead');
   expect(getLabel(MEMBER)).toBe('Finance lead');
