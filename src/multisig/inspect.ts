@@ -758,6 +758,45 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
 };
 
 /**
+ * A function called on a wallet: no code there runs it. Only a built-in of the
+ * network, a token sent, does something at a wallet. After a token transfer
+ * it is the function named after it, at the account the tokens go to, which
+ * ESDTNFTTransfer and MultiESDTNFTTransfer carry in their arguments (audit of
+ * 21 Dec 2026, X-e6b386f494).
+ */
+const walletCallChecks = (
+  to: string,
+  called: string,
+  args: Uint8Array[],
+  egld: bigint
+): Check[] => {
+  let receiver = to;
+  let named = called;
+  const after = callAfterTransfer(called, args);
+  if (after) {
+    named = textOf(wireCall(after.endpoint, after.args).endpoint);
+    const inArgs =
+      called === 'ESDTNFTTransfer'
+        ? args[3]
+        : called === 'MultiESDTNFTTransfer'
+          ? args[0]
+          : undefined;
+    if (inArgs?.length === 32) receiver = new Address(inArgs).toBech32();
+  } else if (PROTOCOL_BUILTINS.has(called)) return [];
+  if (!named || Address.newFromBech32(receiver).isSmartContract()) return [];
+  const paid =
+    egld > 0n && receiver === to
+      ? `, and the ${formatUnits(egld, 18)} EGLD goes to that wallet`
+      : '';
+  return [
+    {
+      tone: 'warn',
+      text: `${receiver} is a wallet, not a contract: it has no code, so no function ${quoted(named)} runs there${after ? ' after the tokens it receives' : ''}${paid}. Check with every board member who this pays.`
+    }
+  ];
+};
+
+/**
  * A function name no contract can have: mvxsafe's form refuses it, so it comes
  * from a proposer's own tool, and spaces, parentheses or dots in it can make
  * the sentence read as another call (audit of 21 Dec 2026, F-af8e6d50ed and
@@ -921,21 +960,8 @@ export const inspectCall = async (
     checks.push(...(await tokenOperationChecks(to, called, args, safe)));
   }
 
-  // A function called on a wallet: no code there runs it. Only a built-in of
-  // the network, a token sent, does something at a wallet (audit of 21 Dec
-  // 2026, X-e6b386f494).
-  if (
-    to &&
-    hasFunction &&
-    !wire.unreadable &&
-    !Address.newFromBech32(to).isSmartContract() &&
-    !PROTOCOL_BUILTINS.has(called)
-  ) {
-    checks.push({
-      tone: 'warn',
-      text: `${to} is a wallet, not a contract: it has no code, so no function ${quoted(called)} runs there${egld > 0n ? `, and the ${formatUnits(egld, 18)} EGLD goes to that wallet` : ''}. Check with every board member who this pays.`
-    });
-  }
+  if (to && !wire.unreadable)
+    checks.push(...walletCallChecks(to, called, args, egld));
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.
   if (
