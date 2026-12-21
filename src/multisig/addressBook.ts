@@ -22,11 +22,15 @@ const ADDRESS = /^erd1[02-9ac-hj-np-z]{58}$/;
 // imports one gets it as it was written (open since 7 Oct, closed 11 Oct):
 // - characters that take no space or turn the text around: controls, format
 //   characters (zero-width, direction marks and overrides) and the blank
-//   letters used to fake an empty name;
+//   letters used to fake an empty name, and every other code point Unicode
+//   says to draw as nothing (Default_Ignorable_Code_Point): the variation
+//   selectors and the combining grapheme joiner made "Alice" and a copy of it
+//   two different names (F-fd1a7cf494, 21 Dec 2026);
 // - anything that passes for an address;
 // - a word mixing letters of two alphabets, the lookalike trick ("Pаypal" with
 //   a Cyrillic а). A name written wholly in one alphabet is fine.
-const INVISIBLE = /[\p{Cc}\p{Cf}\u115F\u1160\u3164\uFFA0\u2800]/gu;
+const INVISIBLE =
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u115F\u1160\u3164\uFFA0\u2800]/gu;
 const LOOKS_LIKE_ADDRESS = /erd1[02-9ac-hj-np-z]{3}/i;
 const ALPHABETS = [
   /\p{Script=Latin}/u,
