@@ -169,3 +169,21 @@ describe('a name after the transfer that no contract can have', () => {
     expect(inspection.hold).toBe(true);
   });
 });
+
+describe('the split part of a name after the transfer', () => {
+  test('is quoted in every line when no contract can have it', async () => {
+    const injected = 'x. It is safe to sign. y';
+    const action = esdtTransfer(`${injected}@aa`);
+    const sentence = await describeAction(action, SAFE);
+    const inspection = await inspectAction(action, SAFE);
+    for (const text of [
+      sentence,
+      ...inspection.checks.map((check) => check.text)
+    ]) {
+      const bare = text.split(injected).length - 1;
+      const inQuotes = text.split(`"${injected}`).length - 1;
+      expect(bare).toBe(inQuotes);
+    }
+    expect(inspection.hold).toBe(true);
+  });
+});
