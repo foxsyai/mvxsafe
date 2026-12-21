@@ -42,9 +42,13 @@ const ALPHABETS = [
 export const safeLabel = (raw: unknown, max = 40): string => {
   if (typeof raw !== 'string') return '';
   // NFKC folds wide and other compatibility lookalikes into ordinary letters.
+  // Again once the invisible characters are out: one of them between a letter
+  // and its accent kept the two apart through the first pass, and the name
+  // read the same as the one-letter spelling but compared as another.
   const text = raw
     .normalize('NFKC')
     .replace(INVISIBLE, '')
+    .normalize('NFKC')
     .replace(/\s+/gu, ' ')
     .trim();
   if (!text || LOOKS_LIKE_ADDRESS.test(text)) return '';
@@ -133,9 +137,9 @@ export const setLabel = (address: string, label: string): string => {
   return shown;
 };
 
-/** Two names a reader takes for one: capitals and spacing aside. */
+/** Two names a reader takes for one: case, spacing and composition aside. */
 const nameKey = (name: string) =>
-  name.toLowerCase().replace(/\s+/g, ' ').trim();
+  name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 const LABEL_LENGTH = 40;
 
 /**
