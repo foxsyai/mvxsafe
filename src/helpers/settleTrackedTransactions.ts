@@ -89,6 +89,25 @@ const textOfHex = (hex: string) => {
   }
 };
 
+/** The most of a contract's words a toast's title carries. */
+const REASON_MAX = 200;
+
+/**
+ * A reason as the toast may show it: a called contract chooses these words,
+ * so no control or format character (U+202E turns the text after it around)
+ * and at most REASON_MAX characters, whichever path it came by
+ * (F-fe2bfa5e53, 21 Dec 2026). Undefined when nothing is left.
+ */
+const shownReason = (said?: string) => {
+  const clean = String(said ?? '')
+    .replace(/[\p{Cc}\p{Cf}\uFFFD]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, REASON_MAX)
+    .trim();
+  return clean || undefined;
+};
+
 /**
  * What the nodes' reason says went wrong, or undefined. Its lines read
  * "runtime.go:893 [what went wrong] [the function]", and the last line that
@@ -103,13 +122,13 @@ const reasonOf = (reason?: string) => {
   const lines = text.split('\n').filter((line) => /\[[^\]]+\]/.test(line));
   if (lines.length) {
     const first = lines[lines.length - 1].match(/\[([^\]]+)\]/)?.[1] ?? '';
-    return first.trim().slice(0, 200) || undefined;
+    return shownReason(first);
   }
   for (const [, hex] of text.matchAll(
     /@0[0-9a-c]@((?:[0-9a-f]{2})+)(?=@|$)/gi
   )) {
-    const said = textOfHex(hex);
-    if (said) return said.slice(0, 200);
+    const said = shownReason(textOfHex(hex));
+    if (said) return said;
   }
   return undefined;
 };
@@ -149,9 +168,10 @@ const fromIndex = async (hash: string): Promise<NetworkAnswer | null> => {
     if (answer.status === 'success' && answer.pendingResults) {
       return { status: 'pending' };
     }
-    const returnMessage = (answer.results ?? []).find(
+    const said = (answer.results ?? []).find(
       (result) => result?.returnMessage
     )?.returnMessage;
+    const returnMessage = shownReason(said);
     return {
       status: answer.status as NetworkAnswer['status'],
       ...(returnMessage ? { returnMessage } : {})
