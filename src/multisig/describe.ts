@@ -841,7 +841,9 @@ const describeCall = async (
   // built-in the SDK's own upgrade sends: upgradeContract@<code>@<metadata>.
   // Said for what it is, as an upgrade from source is (audit UPG-01, 14 Oct
   // 2026); mvxsafe itself only upgrades from a source the board can check.
-  if (name === 'upgradeContract' && args.length >= 2) {
+  // "upgrade" is the VM's other name for it (audit of 21 Dec 2026,
+  // X-322b711ba0).
+  if ((name === 'upgradeContract' || name === 'upgrade') && args.length >= 2) {
     const flags = metadataOf(args[1]);
     if (!flags)
       return `Unreadable upgrade of ${to === safe ? 'THIS SAFE' : to}. ${DO_NOT_SIGN}`;

@@ -583,7 +583,7 @@ export const builtInChecks = (
   safe: string
 ): Check[] => {
   const checks: Check[] = [];
-  if (name === 'upgradeContract') {
+  if (name === 'upgradeContract' || name === 'upgrade') {
     checks.push({
       tone: 'bad',
       text: 'This replaces the contract\'s code with code carried in the proposal itself, not copied from a source. Its code hash is in the sentence above; a large code cannot be carried out at all. mvxsafe proposes upgrades only through "Upgrade a contract".'
@@ -892,11 +892,15 @@ export const inspectCall = async (
   checks.push(...badAfter);
   const tooLong = beyondU64Checks(textOf(wire.endpoint), args);
   checks.push(...tooLong);
+  // "upgrade" replaces the code as upgradeContract does, under a name a
+  // contract's own function could seem to have; the trial can call it a
+  // failure. mvxsafe never proposes it (audit of 21 Dec 2026, X-322b711ba0).
   const held =
     wire.carried > 0 ||
     badName.length > 0 ||
     badAfter.length > 0 ||
-    tooLong.length > 0;
+    tooLong.length > 0 ||
+    textOf(wire.endpoint) === 'upgrade';
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
