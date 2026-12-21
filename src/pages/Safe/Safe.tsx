@@ -372,7 +372,10 @@ const SafeView = ({ address }: { address: string }) => {
       }
     })();
     // History and role keep their last value when refused, without blocking.
-    readHistory(address, overviewNext.catch(() => null))
+    readHistory(
+      address,
+      overviewNext.catch(() => null)
+    )
       .then((entries) => {
         if (!current()) return;
         setHistory(entries);
