@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getLabel, readHerotag } from 'multisig/addressBook';
+import { getLabel, isImported, readHerotag } from 'multisig/addressBook';
 
 // The connected wallet in the header: its name when it has one (the label you
 // gave it, else its herotag), otherwise erd1 plus as many characters from each
@@ -31,12 +31,22 @@ export const bestFit = (
 export const AccountName = ({ address }: { address: string }) => {
   const slot = useRef<HTMLButtonElement>(null);
   const [label, setLocalLabel] = useState(() => getLabel(address));
+  // The name came from an import file: said beside it, as AddressLine does
+  // (X-6338117a26, review of the merged fixes, 21 Dec 2026).
+  // Asked only of a name: there is no mark without one.
+  const [imported, setImported] = useState(
+    () => getLabel(address) !== '' && isImported(address)
+  );
   const [herotag, setHerotag] = useState('');
   const [count, setCount] = useState(MAX);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const refresh = () => setLocalLabel(getLabel(address));
+    const refresh = () => {
+      const next = getLabel(address);
+      setLocalLabel(next);
+      setImported(next !== '' && isImported(address));
+    };
     refresh();
     window.addEventListener('mvxsafe:labels', refresh);
     return () => window.removeEventListener('mvxsafe:labels', refresh);
@@ -105,10 +115,18 @@ export const AccountName = ({ address }: { address: string }) => {
       type='button'
       onClick={copy}
       title={`${address}\nPress to copy the full address.`}
-      aria-label={`Connected as ${name || address}. Copy the full address.`}
+      aria-label={`Connected as ${name || address}${label && imported ? ', a name from an imported file' : ''}. Copy the full address.`}
       className='min-w-0 flex-1 truncate text-right text-xs whitespace-nowrap text-[#9AA0A6] hover:text-white sm:flex-none'
     >
       {copied ? 'Copied' : name || fitAddress(address, count)}
+      {!copied && label && imported && (
+        <span
+          title='This name came from an imported file, not from you.'
+          className='ml-1 rounded bg-[#FBBF24]/10 px-1 text-[10px] text-[#FBBF24]'
+        >
+          imported
+        </span>
+      )}
     </button>
   );
 };

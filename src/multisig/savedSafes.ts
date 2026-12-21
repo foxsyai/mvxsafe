@@ -167,12 +167,6 @@ export const importSafes = (
   }
 
   const list = read();
-  // A name already on a saved safe is in use too (X-6338117a26).
-  const names = mergeLabels(
-    parsed?.labels,
-    list.map((safe) => safe.name)
-  );
-
   const known = new Set(list.map((safe) => safe.address));
   let added = 0;
   let skipped = 0;
@@ -197,6 +191,13 @@ export const importSafes = (
     list.push({ name, address });
     added++;
   }
+  // A name already on a safe is in use too, a safe of this same file
+  // included (X-6338117a26, 21 Dec 2026, and the review of the merged
+  // fixes). It throws when the names cannot be stored: then nothing is.
+  const names = mergeLabels(
+    parsed?.labels,
+    list.map((safe) => safe.name)
+  );
   if (added > 0) write(list);
   return {
     added,

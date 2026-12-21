@@ -106,11 +106,14 @@ const lookup = (): Labels => {
 /** A copy of the stored labels, to change and write back. */
 const read = (): Labels => Object.assign(Object.create(null), lookup());
 
-const write = (labels: Labels) => {
+/** False when the browser refused to store them. */
+const write = (labels: Labels): boolean => {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(labels));
+    return true;
   } catch {
     // A browser that refuses storage simply does not remember the names.
+    return false;
   }
 };
 
@@ -152,11 +155,14 @@ const importedSet = (): Set<string> => {
   return set;
 };
 
-const writeImported = (set: Set<string>) => {
+/** False when the browser refused to store them. */
+const writeImported = (set: Set<string>): boolean => {
   try {
     window.localStorage.setItem(IMPORTED_KEY, JSON.stringify([...set]));
+    return true;
   } catch {
     // A browser that refuses storage does not remember the names either.
+    return false;
   }
 };
 
@@ -259,6 +265,10 @@ export const setLabel = (address: string, label: string): string => {
   return shown;
 };
 
+/** Why an import stored nothing. */
+const NOT_STORED =
+  'The names in that file could not be stored in this browser, which may be full, so nothing was imported.';
+
 /**
  * Adds the names of an import file. A name is shown in place of its address,
  * so a name already in use for another address, here or earlier in the file,
@@ -271,6 +281,11 @@ export const setLabel = (address: string, label: string): string => {
  * The marks tried are remembered (freeName): trying them all again from the
  * first for every name made a file of n names that clash cost n * n / 2
  * tries and froze the tab (X-c1db54d32a, 21 Dec 2026).
+ *
+ * The marks are stored first, and the names only once they are: a file large
+ * enough to fill the storage kept the names and lost the marks, so they read
+ * as the visitor's own. When either cannot be stored nothing is, and this
+ * throws (review of the merged fixes, 21 Dec 2026).
  */
 export const mergeLabels = (
   incoming: unknown,
@@ -292,8 +307,14 @@ export const mergeLabels = (
     taken.add(nameKey(label));
     added++;
   }
-  write(labels);
-  writeImported(imported);
+  if (added > 0) {
+    const before = importedSet();
+    if (!writeImported(imported)) throw new Error(NOT_STORED);
+    if (!write(labels)) {
+      writeImported(before);
+      throw new Error(NOT_STORED);
+    }
+  }
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
   return { added, marked };
 };
