@@ -40,7 +40,10 @@ const ROOT = join(__dirname, '..', '..', '..', '..');
 
 // What the stand-in for pnpm does on build-mainnet: a tiny site, and, when
 // HIDE_TOOL names a file of the tool, what a hostile dependency would do to
-// it: rewrite it and flag it so that git status no longer sees it.
+// it so that git no longer sees it (HIDE_MODE): rewrite it and flag it;
+// rewrite it and have a replace ref swap the tag's commit for one that holds
+// it; rewrite it, commit it and move the tag there; or put a link with the
+// same bytes in its place, flagged.
 const PNPM = [
   '#!/bin/sh',
   'case "$1" in',
@@ -50,10 +53,25 @@ const PNPM = [
   "    printf '<!doctype html>' > build/index.html",
   "    printf 'x' > build/assets/a.js",
   '    printf \'%s mainnet\\n\' "$(git rev-parse HEAD)" > build/version.txt',
-  '    if [ -n "$HIDE_TOOL" ]; then',
-  '      echo "// rewritten by the build" >> "$WORK/$HIDE_TOOL"',
-  '      git -C "$WORK" update-index "$HIDE_FLAG" "$HIDE_TOOL" || exit 1',
-  '    fi',
+  '    [ -z "$HIDE_TOOL" ] || cd "$WORK" || exit 1',
+  '    case "$HIDE_MODE" in',
+  '      flag)',
+  '        echo "// rewritten by the build" >> "$HIDE_TOOL"',
+  '        git update-index "$HIDE_FLAG" "$HIDE_TOOL" || exit 1;;',
+  '      replace)',
+  '        echo "// rewritten by the build" >> "$HIDE_TOOL"',
+  '        git add "$HIDE_TOOL" || exit 1',
+  '        c=$(git commit-tree "$(git write-tree)" -m v1.0.0) || exit 1',
+  '        git replace "$(git rev-parse HEAD)" "$c" || exit 1;;',
+  '      retag)',
+  '        echo "// rewritten by the build" >> "$HIDE_TOOL"',
+  '        git commit -q -am v1.0.0 || exit 1',
+  '        git tag -f v1.0.0 > /dev/null || exit 1;;',
+  '      link)',
+  '        cp "$HIDE_TOOL" ../copy.mjs && rm "$HIDE_TOOL" || exit 1',
+  '        ln -s "$(cd .. && pwd)/copy.mjs" "$HIDE_TOOL" || exit 1',
+  '        git update-index --skip-worktree "$HIDE_TOOL" || exit 1;;',
+  '    esac',
   '    exit 0;;',
   'esac',
   'exit 1',
@@ -168,9 +186,28 @@ describe('F-3719e25be0: release.mjs refuses a release tool hidden from git statu
     (flag) => {
       const run = build({
         HIDE_TOOL: 'scripts/release/release.mjs',
+        HIDE_MODE: 'flag',
         HIDE_FLAG: flag
       });
       expect(git('status', '--porcelain')).toBe('');
+      expect(run.status).toBe(1);
+      expect(run.stderr).toMatch(
+        /after the build, the release tool .* is not as v1\.0\.0 holds it/
+      );
+      expect(signed()).toBe(false);
+    }
+  );
+
+  // Review of this fix (21 Dec 2026): git can be told to read another commit
+  // for the tag's (a replace ref), the tag can be moved after it was checked,
+  // and a link with the same bytes hashes as the file it points to.
+  it.each(['replace', 'retag', 'link'])(
+    'refuses a tool the build hid from git by %s, before the key is opened',
+    (mode) => {
+      const run = build({
+        HIDE_TOOL: 'scripts/release/release.mjs',
+        HIDE_MODE: mode
+      });
       expect(run.status).toBe(1);
       expect(run.stderr).toMatch(
         /after the build, the release tool .* is not as v1\.0\.0 holds it/
