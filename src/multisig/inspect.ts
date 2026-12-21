@@ -127,6 +127,15 @@ export const uncheckedAction = (): Inspection => ({
 // --- upgrades ----------------------------------------------------------------
 
 /**
+ * A source with no code. Carried out as it is, it fails; but a contract's
+ * address follows from its deployer and nonce, so whoever controls that
+ * deployer can put any code there after the signatures, and the upgrade or
+ * deploy copies it. Held, not only red (audit of 21 Dec 2026, X-8945beec61).
+ */
+const NO_SOURCE_CODE =
+  'The source holds no code. Carried out as it is now, this would fail after the signatures and use the action up; but whoever can deploy at that address can put any code there before it is carried out, and this would copy that code. Sign and Carry it out are held.';
+
+/**
  * Everything that decides whether an upgrade will do what it says, as a
  * list a signer reads before signing. The rules are the propose form's, so an
  * upgrade proposed some other way is held to them too.
@@ -236,7 +245,7 @@ export const inspectUpgrade = async (
     if (!sourceFacts.codeHash) {
       checks.push({
         tone: 'bad',
-        text: 'The source holds no code. Carrying this out would fail.'
+        text: NO_SOURCE_CODE
       });
     } else if (!sourceFacts.metadata && sourceFacts.ownerAddress !== safe) {
       checks.push({
@@ -341,8 +350,10 @@ export const inspectUpgrade = async (
       text: `The source's code is too large to upgrade to from a safe: the network charges the safe for every byte of it, and carrying this out would need ${upgradePlan.gasLimit.toLocaleString('en-US')} gas, more than one transaction may use. Do not sign it.`
     });
   }
+  const sourceEmpty = Boolean(sourceFacts && !sourceFacts.codeHash);
   return {
     checks,
+    ...(sourceEmpty ? { hold: true } : {}),
     upgrade: {
       target,
       source,
@@ -417,7 +428,7 @@ export const inspectDeploy = async (
   if (!facts.codeHash) {
     checks.push({
       tone: 'bad',
-      text: 'The source holds no code. Carrying this out would fail after the signatures and use the action up.'
+      text: NO_SOURCE_CODE
     });
   } else if (!facts.metadata && facts.ownerAddress !== safe) {
     checks.push({
@@ -435,7 +446,7 @@ export const inspectDeploy = async (
       text: `The new contract gets the source's code, hash ${facts.codeHash}, which ${facts.ownerAddress === safe ? 'only this board can change' : 'nobody can change: the source is not upgradeable'}.`
     });
   }
-  return { checks, perform };
+  return { checks, perform, ...(facts.codeHash ? {} : { hold: true }) };
 };
 
 // --- calls -------------------------------------------------------------------
