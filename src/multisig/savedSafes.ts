@@ -193,7 +193,7 @@ export const importSafes = (
   }
   // A name already on a safe is in use too, a safe of this same file
   // included (X-6338117a26, 21 Dec 2026, and the review of the merged
-  // fixes). It throws when the names cannot be stored: then nothing is.
+  // fixes).
   const names = mergeLabels(
     parsed?.labels,
     list.map((safe) => safe.name)
