@@ -28,6 +28,7 @@ const VAULT = 'erd1qqqqqqqqqqqqqpgq4a8ursp5sf376rpqecz89p56pzjh9cv76qlsljglrq';
 
 const NAMES_KEY = 'mvxsafe.labels';
 const OLD_MARKS_KEY = 'mvxsafe.importedLabels';
+const OWN_KEY = 'mvxsafe.ownLabels';
 
 // After a write of `refuseAfter` every write is refused, and a write of
 // `refusedKey` always is: a storage that fills up.
@@ -71,8 +72,8 @@ test('names stored and every write after them refused: still imported', () => {
 
 test("a visitor's name whose own record is refused shows imported, the safe side", () => {
   // The record is there, as after any earlier visit; then it is refused.
-  expect(isImported(MEMBER)).toBe(false);
-  refusedKey = 'mvxsafe.ownLabels';
+  realSetItem.call(window.localStorage, OWN_KEY, '[]');
+  refusedKey = OWN_KEY;
   setLabel(MEMBER, 'Finance lead');
   expect(getLabel(MEMBER)).toBe('Finance lead');
   expect(isImported(MEMBER)).toBe(true);
