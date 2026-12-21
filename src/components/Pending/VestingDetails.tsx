@@ -1,4 +1,4 @@
-import { formatUnits, visible } from 'multisig/describe';
+import { formatUnits, quoted, visible } from 'multisig/describe';
 import { utcMinute, vestedAtCreation } from 'multisig/vesting';
 import type { AtCreation, Schedule } from 'multisig/vesting';
 import { releasesOf } from 'multisig/vestingCard';
@@ -125,7 +125,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                 <>
                   <p className='mt-1'>
                     Vesting #{vesting.id}
-                    {vesting.label ? `, "${visible(vesting.label)}"` : ''}, to{' '}
+                    {vesting.label ? `, ${quoted(vesting.label)}` : ''}, to{' '}
                     <span className={mono}>{vesting.beneficiary}</span>
                   </p>
                   <p className='mt-1'>
@@ -178,7 +178,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
         {details.entries.length} vesting
         {details.entries.length === 1 ? '' : 's'} of{' '}
         <span className={mono}>{visible(details.token)}</span>
-        {details.label ? `, labelled "${visible(details.label)}"` : ''},{' '}
+        {details.label ? `, labelled ${quoted(details.label)}` : ''},{' '}
         {details.cancelable ? 'cancelable' : 'not cancelable'}. Paid:{' '}
         <span className='text-white'>
           {amount(details.paidToken, details.decimals)} {visible(details.token)}

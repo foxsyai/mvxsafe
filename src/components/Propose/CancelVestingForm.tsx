@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Tip } from 'components/Info';
 import { VestingDetails } from 'components/Pending/VestingDetails';
 import { proposeCancelVesting } from 'multisig/actions';
-import { formatUnits, readTokenMeta, visible } from 'multisig/describe';
+import { formatUnits, quoted, readTokenMeta } from 'multisig/describe';
 import { forget } from 'multisig/network';
 import { cancelProblem, VestingFacts } from 'multisig/vesting';
 import {
@@ -184,7 +184,7 @@ export const CancelVestingForm = ({
                       <>
                         {' '}
                         stops vesting #{vesting.id}
-                        {vesting.label ? `, "${visible(vesting.label)}"` : ''},
+                        {vesting.label ? `, ${quoted(vesting.label)}` : ''},
                         to{' '}
                         <span className='font-mono text-white'>
                           {vesting.beneficiary}

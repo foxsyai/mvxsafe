@@ -16,7 +16,13 @@ import {
   noteNetworkTime,
   nowSeconds
 } from './clock';
-import { formatUnits, readTokenMeta, TOKEN_ID, visible } from './describe';
+import {
+  formatUnits,
+  quoted,
+  readTokenMeta,
+  TOKEN_ID,
+  visible
+} from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
 import { textOf } from './text';
@@ -770,7 +776,7 @@ const inspectCancel = async (
       const outcome = cancelOutcome({ ...vesting, vested });
       checks.push(
         ok(
-          `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, "${visible(vesting.label)}"` : ''}. Cancelled as of ${when(now)} when this card was worked out: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
+          `${identifier} cancels vesting #${vesting.id} of ${vesting.beneficiary}${vesting.label ? `, ${quoted(vesting.label)}` : ''}. Cancelled as of ${when(now)} when this card was worked out: ${amountIn(outcome.toBeneficiary, vesting.token, decimals)} has vested and stays theirs to claim${outcome.alreadyClaimed > 0n ? ` (they have claimed ${amountIn(outcome.alreadyClaimed, vesting.token, decimals)} already)` : ''}. ${amountIn(outcome.toSafe, vesting.token, decimals)} not yet vested comes back to this safe. The later it is carried out, the more will have vested.`
         )
       );
     }

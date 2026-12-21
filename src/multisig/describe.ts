@@ -768,7 +768,7 @@ const describeVesting = async (
   ].filter(Boolean);
   return (
     `Create ${count} ${batch.cancelable ? 'cancelable ' : ''}vesting${count === 1 ? '' : 's'} of ${await tokenAmount(tokenBytes, sum)} in all on mvxvest (${pin.address})` +
-    (batch.label ? `, labelled "${visible(batch.label)}"` : '') +
+    (batch.label ? `, labelled ${quoted(batch.label)}` : '') +
     (fees.length ? `, paying ${fees.join(' and ')} on top` : '') +
     `. ${batch.cancelable ? 'Its cancel keys come to this safe.' : 'Nobody will be able to cancel them.'} Each vesting is listed below`
   );
