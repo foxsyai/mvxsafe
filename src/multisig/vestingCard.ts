@@ -116,6 +116,14 @@ const amountIn = (raw: bigint, token: string, decimals: number | null) =>
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
 
 /**
+ * The most mvxvest keys one card reads. mvxsafe proposes one key at a time,
+ * and an action has room for hundreds: each read goes through the one paced
+ * queue the page shares, and the page waits for its checks (audit of 21 Dec
+ * 2026, X-2d047bf3fb, X-590f45ce28 and X-2d2a9b8e2e).
+ */
+const KEYS_READ_LIMIT = 10;
+
+/**
  * What vests at creation, counted: "3 tranches", "1 tranche and 1 cliff
  * release", or with what a linear or stepped curve has released (built by
  * hand only: PTD-01, review of PR #47).
@@ -648,6 +656,9 @@ const inspectCancel = async (
         )
       );
   const seen = new Set<string>();
+  // Past KEYS_READ_LIMIT, a key is counted, not read: said below, and held.
+  let readKeys = 0;
+  let unread = 0;
   for (const key of call.keys as Payment[]) {
     const identifier = keyIdentifier(key.token, key.nonce);
     if (seen.has(identifier)) continue;
@@ -662,6 +673,12 @@ const inspectCancel = async (
       read.push({ identifier, vesting: null, decimals: null, lines });
       continue;
     }
+    if (readKeys >= KEYS_READ_LIMIT) {
+      unread++;
+      need += cancelGasNeed(1);
+      continue;
+    }
+    readKeys++;
     if (key.amount !== 1n)
       lines.push(
         bad(
@@ -743,6 +760,13 @@ const inspectCancel = async (
     }
   }
 
+  if (unread > 0)
+    checks.push(
+      bad(
+        `It sends ${seen.size} different keys, where mvxsafe proposes one at a time; a card reads at most ${KEYS_READ_LIMIT} of mvxvest's cancel keys. The other ${unread} were not read: whether the safe holds them, and what cancelling them pays back, is not shown. Do not sign it. Sign and Carry it out are held.`
+      )
+    );
+
   const running = read.filter(
     ({ vesting }) => vesting && vesting.cancelledAt === 0
   );
@@ -781,7 +805,8 @@ const inspectCancel = async (
       );
     }
     if (running.length > 0) checks.push(...clock.checks);
-    const held = read.some(({ miscounted }) => miscounted) || unsure;
+    const held =
+      read.some(({ miscounted }) => miscounted) || unsure || unread > 0;
     return {
       checks,
       details: {
@@ -874,14 +899,24 @@ export const keyLeavingChecks = async ({
   const cancelsOnMvxvest = receiver === pin.address && after === 'cancel';
   const where = `to ${receiver}${after ? `, calling ${visible(after)} there,` : ''}`;
   const checks: Check[] = [];
+  // Each key said once, and at most KEYS_READ_LIMIT vestings read for a
+  // card; a key past them is said without its vesting (X-2d2a9b8e2e).
+  const said = new Set<string>();
+  let reads = 0;
   for (const key of sent) {
-    const identifier = visible(keyIdentifier(key.token, key.nonce));
+    const raw = keyIdentifier(key.token, key.nonce);
+    if (said.has(raw)) continue;
+    said.add(raw);
+    const identifier = visible(raw);
     if (key.token === pin.cancelKey && !cancelsOnMvxvest) {
       let vesting: VestingState | null = null;
-      try {
-        vesting = await readVestingOfCancelKey(pin, Number(key.nonce));
-      } catch {
-        // Said without the vesting.
+      if (reads < KEYS_READ_LIMIT) {
+        reads++;
+        try {
+          vesting = await readVestingOfCancelKey(pin, Number(key.nonce));
+        } catch {
+          // Said without the vesting.
+        }
       }
       const { decimals } = vesting
         ? await readTokenMeta(vesting.token, false)
