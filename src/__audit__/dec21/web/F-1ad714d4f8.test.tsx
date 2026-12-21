@@ -215,10 +215,38 @@ test('the upper card growing over a card still being checked holds its live butt
   expect(discardOf(6)).toBeEnabled();
   await answerSeven();
   expect(screen.getByText('A second line the checks brought.')).toBeVisible();
-  // The card below has just moved, and the Sign of the one above is new.
+  // The card below has just moved and the Sign of the one above is new.
   expect(signOf(7)).toBeDisabled();
   expect(discardOf(6)).toBeDisabled();
   await settle(1600);
   expect(signOf(7)).toBeEnabled();
+  expect(discardOf(6)).toBeEnabled();
+});
+
+// A proposer has Discard too and Carry it out on a card with its quorum: the
+// same misplaced press, on the role the board member's case left out (second
+// review of #53).
+test('for a proposer the upper card growing holds its Carry it out and the Discard below', async () => {
+  (readUserRole as jest.Mock).mockResolvedValue('Proposer');
+  (readPendingActions as jest.Mock).mockResolvedValue([
+    {
+      ...card(7),
+      signerCount: 2,
+      signers: [SECOND, THIRD],
+      quorumReached: true
+    },
+    { ...card(6), signerCount: 0, signers: [] }
+  ]);
+  holdChecksOf(7, 6);
+  await renderPage();
+  expect(signOf(7, 'Carry it out')).toBeDisabled();
+  expect(discardOf(6)).toBeEnabled();
+  await answerSeven();
+  expect(screen.getByText('A second line the checks brought.')).toBeVisible();
+  // The card below has just moved and the Carry it out above is new.
+  expect(signOf(7, 'Carry it out')).toBeDisabled();
+  expect(discardOf(6)).toBeDisabled();
+  await settle(1600);
+  expect(signOf(7, 'Carry it out')).toBeEnabled();
   expect(discardOf(6)).toBeEnabled();
 });
