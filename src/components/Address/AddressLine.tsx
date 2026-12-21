@@ -2,6 +2,7 @@ import { MouseEvent, useEffect, useState } from 'react';
 import {
   getLabel,
   isImported,
+  labelInUse,
   readHerotag,
   setLabel
 } from 'multisig/addressBook';
@@ -39,7 +40,8 @@ export const AddressLine = ({
   const [herotag, setHerotag] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [refused, setRefused] = useState(false);
+  // Why the name typed was not saved: its shape, or another address has it.
+  const [refused, setRefused] = useState<'' | 'shape' | 'taken'>('');
 
   // One line can be given another address, as the banner naming a safe's
   // owner is when the owner changes: nothing of the address before stays, not
@@ -53,7 +55,7 @@ export const AddressLine = ({
     setHerotag('');
     setEditing(false);
     setDraft('');
-    setRefused(false);
+    setRefused('');
     setCopied(false);
   }
 
@@ -95,16 +97,18 @@ export const AddressLine = ({
   };
 
   const save = () => {
+    const taken = labelInUse(address, draft);
     const stored = setLabel(address, draft);
-    // A name that looks like an address or mixes alphabets is not saved; say
-    // so, instead of silently dropping what was typed.
+    // A name that looks like an address, mixes alphabets or is already
+    // another address's is not saved; say so, instead of silently dropping
+    // what was typed.
     if (draft.trim() && !stored) {
-      setRefused(true);
+      setRefused(taken ? 'taken' : 'shape');
       return;
     }
     setLocalLabel(stored);
     setImported(isImported(address));
-    setRefused(false);
+    setRefused('');
     setEditing(false);
   };
 
@@ -122,7 +126,7 @@ export const AddressLine = ({
           value={draft}
           onChange={(event) => {
             setDraft(event.target.value);
-            setRefused(false);
+            setRefused('');
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') save();
@@ -138,7 +142,7 @@ export const AddressLine = ({
           type='button'
           onClick={() => {
             setEditing(false);
-            setRefused(false);
+            setRefused('');
           }}
           className='text-xs text-[#6B7280] hover:text-white'
         >
@@ -146,8 +150,9 @@ export const AddressLine = ({
         </button>
         {refused && (
           <span role='alert' className='text-xs text-[#F87171]'>
-            Not saved: a name cannot look like an address or mix alphabets in
-            one word.
+            {refused === 'taken'
+              ? 'Not saved: another address already has this name.'
+              : 'Not saved: a name cannot look like an address or mix alphabets in one word.'}
           </span>
         )}
       </span>

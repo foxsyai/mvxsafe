@@ -171,27 +171,93 @@ export const getLabel = (address: string): string => {
     : '';
 };
 
-/** Saves a typed name and returns it as stored: '' when it was refused. */
+/** Two names a reader takes for one: case, spacing and composition aside. */
+const nameKey = (name: string) =>
+  name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const LABEL_LENGTH = 40;
+
+/**
+ * The name, or the name marked "(imported)", "(imported 2)" and so on: the
+ * first that is not taken. `nextAttempt` remembers, per mark length and per
+ * the first characters the mark is put on, the next mark worth trying: every
+ * one before it is taken, and taken only grows (X-c1db54d32a).
+ */
+const freeName = (
+  wanted: string,
+  taken: Set<string>,
+  nextAttempt: Map<string, number>
+): string => {
+  let label = wanted;
+  for (let attempt = 1; taken.has(nameKey(label));) {
+    const suffix = attempt === 1 ? ' (imported)' : ` (imported ${attempt})`;
+    const stem = Array.from(wanted)
+      .slice(0, LABEL_LENGTH - suffix.length)
+      .join('')
+      .trimEnd();
+    const stemKey = `${suffix.length} ${nameKey(stem)}`;
+    const known = nextAttempt.get(stemKey) ?? attempt;
+    if (known > attempt) {
+      attempt = known;
+      continue;
+    }
+    label = `${stem}${suffix}`;
+    attempt++;
+    nextAttempt.set(stemKey, attempt);
+  }
+  return label;
+};
+
+/**
+ * True when the visitor already gave this name to another address. A name
+ * that came from a file and was not saved since does not count: it is the
+ * one marked instead (X-3b9255b5bc).
+ */
+export const labelInUse = (address: string, label: string): boolean => {
+  const key = nameKey(safeLabel(label));
+  if (!key) return false;
+  const labels = lookup();
+  const imported = importedSet();
+  return Object.keys(labels).some(
+    (other) =>
+      other !== address &&
+      !imported.has(other) &&
+      nameKey(labels[other]) === key
+  );
+};
+
+/**
+ * Saves a typed name and returns it as stored: '' when it was refused. A name
+ * is shown in place of its address, so one the visitor already gave another
+ * address is refused, as a safe's name in use is; and one that came from a
+ * file for another address is marked "(imported)" there. Without it a name
+ * imported first and typed later read the same on two addresses
+ * (X-3b9255b5bc, 21 Dec 2026).
+ */
 export const setLabel = (address: string, label: string): string => {
   if (!ADDRESS.test(address)) return '';
   const labels = read();
   const shown = safeLabel(label);
-  if (shown) labels[address] = shown;
-  else delete labels[address];
+  const imported = new Set(importedSet());
+  if (shown) {
+    if (labelInUse(address, shown)) return '';
+    const key = nameKey(shown);
+    const taken = new Set([...Object.values(labels), shown].map(nameKey));
+    const nextAttempt = new Map<string, number>();
+    for (const other of Object.keys(labels)) {
+      if (other === address || nameKey(labels[other]) !== key) continue;
+      labels[other] = freeName(labels[other], taken, nextAttempt);
+      taken.add(nameKey(labels[other]));
+    }
+    labels[address] = shown;
+  } else delete labels[address];
   write(labels);
   // Saved by the visitor: the name is theirs now, wherever it came from.
-  const imported = new Set(importedSet());
   if (imported.delete(address)) writeImported(imported);
   // Components read this through a hook that listens for the event below, so a
   // name typed in one place appears everywhere at once.
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
   return shown;
 };
-
-/** Two names a reader takes for one: case, spacing and composition aside. */
-const nameKey = (name: string) =>
-  name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-const LABEL_LENGTH = 40;
 
 /**
  * Adds the names of an import file. A name is shown in place of its address,
@@ -202,11 +268,9 @@ const LABEL_LENGTH = 40;
  * (`alsoTaken`) count as in use too, and every name added is kept as imported
  * until the visitor saves it (X-6338117a26, 21 Dec 2026).
  *
- * The marks tried are remembered: trying them all again from the first for
- * every name made a file of n names that clash cost n * n / 2 tries and froze
- * the tab (X-c1db54d32a, 21 Dec 2026). A mark goes on the first characters
- * of a name, so the count is kept per mark length and per those characters:
- * long names that begin alike share their candidates, and so share it.
+ * The marks tried are remembered (freeName): trying them all again from the
+ * first for every name made a file of n names that clash cost n * n / 2
+ * tries and froze the tab (X-c1db54d32a, 21 Dec 2026).
  */
 export const mergeLabels = (
   incoming: unknown,
@@ -216,30 +280,12 @@ export const mergeLabels = (
   const labels = read();
   const taken = new Set([...Object.values(labels), ...alsoTaken].map(nameKey));
   const imported = new Set(importedSet());
-  // The next mark worth trying for a stem: every one before it is taken, and
-  // taken only grows.
   const nextAttempt = new Map<string, number>();
   let added = 0;
   let marked = 0;
   for (const [address, wanted] of Object.entries(fresh)) {
     if (Object.prototype.hasOwnProperty.call(labels, address)) continue;
-    let label = wanted;
-    for (let attempt = 1; taken.has(nameKey(label));) {
-      const suffix = attempt === 1 ? ' (imported)' : ` (imported ${attempt})`;
-      const stem = Array.from(wanted)
-        .slice(0, LABEL_LENGTH - suffix.length)
-        .join('')
-        .trimEnd();
-      const stemKey = `${suffix.length} ${nameKey(stem)}`;
-      const known = nextAttempt.get(stemKey) ?? attempt;
-      if (known > attempt) {
-        attempt = known;
-        continue;
-      }
-      label = `${stem}${suffix}`;
-      attempt++;
-      nextAttempt.set(stemKey, attempt);
-    }
+    const label = freeName(wanted, taken, nextAttempt);
     if (label !== wanted) marked++;
     labels[address] = label;
     imported.add(address);
