@@ -68,6 +68,10 @@ const pendingCard =
 const label = 'text-xs text-[#6B7280]';
 const grouped = (count: number) => count.toLocaleString('en-US');
 const HOLDINGS_ROWS = 20;
+// A failed carry-out the History did not look up: it may have paid
+// (F-551b86abaa, 21 Dec 2026).
+const NOT_LOOKED_UP_WORDS =
+  'mvxsafe did not look up what this carry-out did before it failed: what it sent may be gone and the action used up. Check the balances and the explorer before proposing it again.';
 // How long the cards' buttons wait after the cards changed places, so that a
 // press aimed at one card cannot land on the one that just took its place.
 const SETTLE_MS = 1500;
@@ -329,9 +333,11 @@ const SafeView = ({ address }: { address: string }) => {
     checksAsked.current = new Map();
     // Side by side: the first card must not wait for the rest of the page, nor
     // the role and with it the buttons for the last card.
+    // Asked once: the History waits on it only to order its lookups.
+    const overviewNext = (async () => readOverview(address))();
     const overviewRead = (async () => {
       try {
-        const next = await readOverview(address);
+        const next = await overviewNext;
         if (current()) {
           setOverview(next);
           readBefore.current.overview = true;
@@ -366,7 +372,7 @@ const SafeView = ({ address }: { address: string }) => {
       }
     })();
     // History and role keep their last value when refused, without blocking.
-    readHistory(address)
+    readHistory(address, overviewNext.catch(() => null))
       .then((entries) => {
         if (!current()) return;
         setHistory(entries);
@@ -1673,14 +1679,18 @@ const SafeView = ({ address }: { address: string }) => {
                         title={
                           entry.failedAs
                             ? FAILED_PERFORM_WORDS[entry.failedAs]
-                            : 'The network reports this transaction as failed.'
+                            : entry.notLookedUp
+                              ? NOT_LOOKED_UP_WORDS
+                              : 'The network reports this transaction as failed.'
                         }
                       >
                         {entry.status === 'invalid'
                           ? 'invalid'
                           : entry.failedAs
                             ? FAILED_PERFORM_LABELS[entry.failedAs]
-                            : 'failed'}
+                            : entry.notLookedUp
+                              ? 'failed, not looked up: what it sent may be gone'
+                              : 'failed'}
                       </span>
                     )}
                   </td>
@@ -1716,6 +1726,10 @@ const SafeView = ({ address }: { address: string }) => {
             </tbody>
           </table>
         </div>
+        <p className='mt-2 text-xs text-[#6B7280]'>
+          The last 25 transactions the safe took part in. The explorer has them
+          all.
+        </p>
       </section>
     </div>
   );

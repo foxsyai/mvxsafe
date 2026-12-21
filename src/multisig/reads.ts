@@ -152,6 +152,14 @@ export interface HistoryEntry {
   status: string;
   /** For a carry-out the network calls failed: which kind (FIN-TXB-08). */
   failedAs?: FailedPerform;
+  /** A failed carry-out past the lookups of one read: what it did is not known. */
+  notLookedUp?: boolean;
+}
+
+/** Who holds a role on the safe, for the order of the History's lookups. */
+export interface HistoryRoles {
+  boardMembers?: string[];
+  proposers?: string[];
 }
 
 /** At most this many failed carry-outs are looked up per read of the History. */
@@ -1212,8 +1220,18 @@ export const formatAmount = (
 export const shortAddress = (address: string, lead = 8, tail = 6) =>
   !address ? '' : `${address.slice(0, lead)}...${address.slice(-tail)}`;
 
-/** The last transactions the safe took part in, newest first. */
-export const readHistory = async (address: string): Promise<HistoryEntry[]> => {
+/**
+ * The last transactions the safe took part in, newest first. `roles`, when
+ * given, puts the failed carry-outs of the board and the proposers first in
+ * line for the lookups: anyone can send a performAction that fails, and eight
+ * of a stranger's used up the lookups ahead of a real one that paid
+ * (F-551b86abaa, 21 Dec 2026). It is awaited only when there are more failed
+ * carry-outs than lookups.
+ */
+export const readHistory = async (
+  address: string,
+  roles?: Promise<HistoryRoles | null> | HistoryRoles | null
+): Promise<HistoryEntry[]> => {
   // A refused read throws, so the page keeps the history it had instead of
   // saying "No transactions found".
   const transactions = await api<any[]>(
@@ -1229,22 +1247,33 @@ export const readHistory = async (address: string): Promise<HistoryEntry[]> => {
   }));
   // A failed carry-out may still have paid: its record says which kind it was
   // (FIN-TXB-07, FIN-TXB-08). Read through the cache; one that cannot be read
-  // is still shown as failed.
+  // is still shown as failed, and one past the lookups says it was not looked
+  // up.
+  let failed = entries.filter(
+    ({ functionName, status }) =>
+      functionName === 'performAction' && status === 'fail'
+  );
+  if (failed.length > FAILED_LOOKUPS && roles) {
+    const known = await Promise.resolve(roles).catch(() => null);
+    const withRole = new Set([
+      ...(known?.boardMembers ?? []),
+      ...(known?.proposers ?? [])
+    ]);
+    failed = [
+      ...failed.filter(({ sender }) => withRole.has(sender)),
+      ...failed.filter(({ sender }) => !withRole.has(sender))
+    ];
+  }
+  for (const entry of failed.slice(FAILED_LOOKUPS)) entry.notLookedUp = true;
   await Promise.all(
-    entries
-      .filter(
-        ({ functionName, status }) =>
-          functionName === 'performAction' && status === 'fail'
-      )
-      .slice(0, FAILED_LOOKUPS)
-      .map(async (entry) => {
-        const { ready, kind } = await readFailedPerform(
-          entry.txHash,
-          address,
-          api
-        );
-        if (ready && kind) entry.failedAs = kind;
-      })
+    failed.slice(0, FAILED_LOOKUPS).map(async (entry) => {
+      const { ready, kind } = await readFailedPerform(
+        entry.txHash,
+        address,
+        api
+      );
+      if (ready && kind) entry.failedAs = kind;
+    })
   );
   return entries;
 };
