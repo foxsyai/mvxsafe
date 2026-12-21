@@ -9,7 +9,7 @@
 # reaches everyone watching the repository.
 #
 # On a release day the site runs the new commit from the deploy until the release is published: publish before
-# 06:41 UTC, or close the issue once the release is out. The same from the merge of the version in package.json:
+# 06:41 UTC or close the issue once the release is out. The same from the merge of the version in package.json:
 # verify.mjs fails when the release GitHub names latest is older than the package.json of main (X-d49af1fcc2).
 #
 # It only reads public pages: nothing is installed and no package script runs. The only write permission is the

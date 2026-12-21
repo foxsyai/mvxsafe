@@ -5,7 +5,7 @@
 // any branch can read.
 //
 // The review workflow's setup tells a maintainer to set CLAUDE_CODE_OAUTH_TOKEN
-// (and the backup token, or ANTHROPIC_API_KEY) with `gh secret set ... --repo`,
+// (and the backup token or ANTHROPIC_API_KEY) with `gh secret set ... --repo`
 // and the job claude-review names no environment. GitHub hands repository
 // secrets to a workflow on any branch of the repository, so anyone who can
 // push a branch can push a workflow of their own that reads the tokens; the
@@ -16,7 +16,7 @@
 // Correct behaviour: the review tokens live in an environment that only main
 // may use, as the App's key does. Moving the secrets is a setting outside the
 // repository (see the setup comment of the workflow); in the repository, the
-// job names that environment, and the setup and the error message say to set
+// job names that environment and the setup and the error message say to set
 // the tokens there.
 //
 // The test reads the workflow's own text.

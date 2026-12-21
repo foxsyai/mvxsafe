@@ -10,10 +10,10 @@
 // and AGENTS.md in any letter case, but .claude/, .claude-plugin/, .mcp.json
 // and the root files (bunfig.toml, .npmrc, .env, .env.*, ...) only as written.
 // A pull request that adds .Claude/settings.json, .MCP.json or
-// .Env.production passes it, and the clean-up does not take them away either.
+// .Env.production passes it and the clean-up does not take them away either.
 // The runner's disk tells the letters apart, but a maintainer's Mac by default
 // does not: after a merge or a checkout there, .claude/settings.json opens the
-// author's file, a hook that Claude Code runs, and .npmrc or .env the author's
+// author's file, a hook that Claude Code runs and .npmrc or .env the author's
 // settings for pnpm or Vite, none of them checked by hand.
 //
 // Correct behaviour: at the root, where the tools look for them, these names
@@ -31,7 +31,7 @@ const HAND_CHECK = 'A change to the CI or the review is checked by hand';
 const CLEAN_UP = 'Claude Code configuration from main';
 const TEXT = 'written by the pull request\n';
 
-// Both steps on one merge: is the path sent to a hand check, and does the
+// Both steps on one merge: is the path sent to a hand check and does the
 // clean-up take the pull request's file away?
 const judge = (path: string) =>
   withMerge({ [path]: TEXT }, (dir) => {
@@ -58,7 +58,7 @@ describe('F-bf74f8137a: the hand check takes the root steering files in any lett
     '.Env.production',
     '.env.LOCAL',
     '.ENV.EXAMPLE'
-  ])('sends %s to a hand check, and the clean-up takes it', (path) => {
+  ])('sends %s to a hand check and the clean-up takes it', (path) => {
     expect({ path, ...judge(path) }).toEqual({
       path,
       flagged: true,
