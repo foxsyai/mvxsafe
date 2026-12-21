@@ -45,7 +45,9 @@ describe('X-f8441267db: the review tokens come from an environment only main may
   });
 
   it('tells a maintainer to set the tokens in that environment, not in the repository', () => {
-    const setups = workflow.match(/gh secret set CLAUDE_CODE_OAUTH_TOKEN[^\n]*/g);
+    const setups = workflow.match(
+      /gh secret set CLAUDE_CODE_OAUTH_TOKEN[^\n]*/g
+    );
     expect(setups?.length).toBeGreaterThan(0);
     for (const setup of setups ?? []) {
       expect(setup).toContain('--env review');
