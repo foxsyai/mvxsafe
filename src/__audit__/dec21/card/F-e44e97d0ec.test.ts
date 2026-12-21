@@ -19,7 +19,11 @@ import { GasError } from 'multisig/gas';
 import { trialCheck } from 'multisig/inspect';
 
 const refused = (message: string) =>
-  trialCheck({ need: null, how: 'refused', error: new GasError(message, true) });
+  trialCheck({
+    need: null,
+    how: 'refused',
+    error: new GasError(message, true)
+  });
 
 const END = "(the network's answer ends here)";
 
