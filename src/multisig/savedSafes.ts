@@ -168,7 +168,10 @@ export const importSafes = (
 
   const list = read();
   // A name already on a saved safe is in use too (X-6338117a26).
-  const names = mergeLabels(parsed?.labels, list.map((safe) => safe.name));
+  const names = mergeLabels(
+    parsed?.labels,
+    list.map((safe) => safe.name)
+  );
 
   const known = new Set(list.map((safe) => safe.address));
   let added = 0;

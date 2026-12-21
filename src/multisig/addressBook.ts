@@ -224,7 +224,7 @@ export const mergeLabels = (
   for (const [address, wanted] of Object.entries(fresh)) {
     if (Object.prototype.hasOwnProperty.call(labels, address)) continue;
     let label = wanted;
-    for (let attempt = 1; taken.has(nameKey(label)); ) {
+    for (let attempt = 1; taken.has(nameKey(label));) {
       const suffix = attempt === 1 ? ' (imported)' : ` (imported ${attempt})`;
       const stem = Array.from(wanted)
         .slice(0, LABEL_LENGTH - suffix.length)

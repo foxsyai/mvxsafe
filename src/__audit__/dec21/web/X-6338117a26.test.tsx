@@ -54,7 +54,7 @@ test('control: a name the visitor typed is shown as it is, with no mark', async 
   expect(await lineFor(MEMBER)).toBe('Finance lead');
 });
 
-test("an imported name equal to a saved safe's name is marked \"(imported)\"", () => {
+test('an imported name equal to a saved safe\'s name is marked "(imported)"', () => {
   addSafe({ name: 'Treasury', address: SAFE });
   importSafes(fileWith({ [STRANGER]: 'treasury' }));
   expect(getLabel(STRANGER)).toBe('treasury (imported)');
