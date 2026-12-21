@@ -129,7 +129,10 @@ echo "$URL -> HTTP $code"
 
 # A 200 says nothing about WHICH build answered; the version file does.
 live="$(curl -s "${URL}version.txt")"
-[ "$live" = "$(cat build/version.txt)" ] ||
-  { echo "The live site does not serve this build: version.txt says '$live'."; exit 1; }
+# The site chooses this text: it is echoed only as "<commit> <network>", so no
+# escape sequence in it reaches the terminal (X-ae65b3ec06).
+[ "$live" = "$(cat build/version.txt)" ] || {
+  [[ "$live" =~ ^[0-9a-f]{40}\ [a-z]+$ ]] && said="'$live'" || said='something other than "<commit> <network>"'
+  echo "The live site does not serve this build: version.txt says $said."; exit 1; }
 echo "Live: ${COMMIT:0:7} on $NETWORK."
 

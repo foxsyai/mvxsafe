@@ -23,6 +23,7 @@ import {
   compareSite,
   keyFingerprint,
   parseManifest,
+  parseVersion,
   verifyManifest
 } from './manifest.js';
 
@@ -82,6 +83,24 @@ const main = async () => {
     process.exit(1);
   }
   console.log(`Signed release v${manifest.version}, commit ${manifest.commit}, published ${manifest.published}.`);
+  // Which release is "latest" is chosen by whoever can edit the releases, and an older release is signed as well
+  // as a newer one. This clone's package.json holds the version main has reached (release.mjs signs a tag only
+  // when its package.json holds that version): a "latest" below it fails, a release asked for below it is named
+  // (X-d49af1fcc2).
+  const reached = parseVersion(JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version);
+  const signedAs = parseVersion(manifest.version);
+  const first = reached && signedAs ? signedAs.findIndex((part, at) => part !== reached[at]) : -1;
+  if (first >= 0 && signedAs[first] < reached[first]) {
+    const floor = reached.join('.');
+    if (!tag && !dir) {
+      console.log(
+        `FAILED: GitHub names v${manifest.version} as the newest release, older than v${floor} in this clone's ` +
+          `package.json. Newer releases may have been taken down or unmarked, or v${floor} is not published yet.`
+      );
+      process.exit(1);
+    }
+    console.log(`Note: v${manifest.version} is older than v${floor}, which this clone's package.json holds.`);
+  }
 
   const site = option('--site') ?? manifest.site;
   const count = Object.keys(manifest.files).length;
@@ -96,8 +115,14 @@ const main = async () => {
   }
   for (const { path, why } of problems) console.log(`  ${path} ${why}`);
   try {
+    // The site chooses this text: echo it only as "<commit> <network>", so no escape sequence it holds reaches
+    // the terminal (one could clear the screen, forge an OK line and hide the FAILED line: F-a74325ae21).
     const said = (await (await fetch(new URL('version.txt', site), { redirect: 'manual' })).text()).trim();
-    console.log(`\nThe site says it is "${said.slice(0, 80)}".`);
+    console.log(
+      /^[0-9a-f]{40} [a-z]+$/.test(said)
+        ? `\nThe site says it is "${said}".`
+        : '\nThe site has no version.txt of the form "<commit> <network>".'
+    );
   } catch {
     // Already reported above.
   }
