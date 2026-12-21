@@ -337,7 +337,7 @@ describe('proposing a call', () => {
     await fill();
     expect(
       await screen.findByText(
-        /the call FAILS: user error: fee above the maximum/,
+        /the call FAILS with the network's answer "user error: fee above the maximum"/,
         {},
         { timeout: 3000 }
       )

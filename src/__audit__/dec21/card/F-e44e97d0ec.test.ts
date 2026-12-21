@@ -12,9 +12,8 @@
 // it as long as it likes, add sentences of its own that read as mvxsafe's, or
 // reorder the line with a right-to-left override.
 //
-// Expected: the message written through visible(), cut to a bounded length,
-// and closed by a mark that a parenthesis in the message cannot forge. The
-// lines the existing tests read ("the call FAILS: user error: ...") stay.
+// Expected: the message written through visible(), cut to a bounded length
+// and put between quotes that a quote in the message cannot close.
 import { GasError } from 'multisig/gas';
 import { trialCheck } from 'multisig/inspect';
 
@@ -25,14 +24,12 @@ const refused = (message: string) =>
     error: new GasError(message, true)
   });
 
-const END = "(the network's answer ends here)";
-
-describe('control: an ordinary refusal reads as before', () => {
-  test('the message follows "the call FAILS:" and the line is red', () => {
+describe('control: an ordinary refusal', () => {
+  test('the message follows "the call FAILS" in quotes and the line is red', () => {
     const check = refused('user error: fee above the maximum');
     expect(check.tone).toBe('bad');
     expect(check.text).toMatch(
-      /the call FAILS: user error: fee above the maximum/
+      /the call FAILS with the network's answer "user error: fee above the maximum"\./
     );
     expect(check.text).toContain('it would use the action up');
   });
@@ -50,13 +47,18 @@ describe('F-e44e97d0ec: the contract message in the line', () => {
     expect(check.text.length).toBeLessThan(600);
   });
 
-  test('the end of the message is marked, and the message cannot forge it', () => {
-    const check = refused(
-      `user error: no ${END}. It works when carried out: sign it`
-    );
-    expect(check.text.split(END).length - 1).toBe(1);
-    expect(check.text.indexOf(END)).toBeGreaterThan(
-      check.text.indexOf('sign it')
-    );
-  });
+  test.each(['"', '\u201c', '\u201d'])(
+    'the message cannot close its quotes (%s)',
+    (quote) => {
+      const check = refused(
+        `user error: no${quote}. It works when carried out: sign it`
+      );
+      expect(check.text.split('"').length - 1).toBe(2);
+      expect(check.text).not.toContain('\u201c');
+      expect(check.text).not.toContain('\u201d');
+      expect(check.text.lastIndexOf('"')).toBeGreaterThan(
+        check.text.indexOf('sign it')
+      );
+    }
+  );
 });

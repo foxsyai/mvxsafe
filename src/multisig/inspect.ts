@@ -534,9 +534,10 @@ const MESSAGE_LIMIT = 200;
 
 /**
  * The error message of a refused trial, which the contract called writes. It
- * goes through visible(), is cut to MESSAGE_LIMIT characters, and its own
- * parentheses become brackets, so it cannot close the mark that ends it in
- * the line (audit of 21 Dec 2026, F-e44e97d0ec).
+ * goes through visible() and is cut to MESSAGE_LIMIT characters. The line
+ * puts it between quotes, so its own quotes become apostrophes: it cannot
+ * close them and go on in words that read as mvxsafe's (audit of 21 Dec 2026,
+ * F-e44e97d0ec).
  */
 const networkWords = (message: string): string => {
   const chars = Array.from(String(message ?? ''));
@@ -544,7 +545,7 @@ const networkWords = (message: string): string => {
     chars.length > MESSAGE_LIMIT
       ? `${chars.slice(0, MESSAGE_LIMIT).join('')}...`
       : chars.join('');
-  return visible(cut).replace(/[()]/g, (char) => (char === '(' ? '[' : ']'));
+  return visible(cut).replace(/["\u201c\u201d]/g, "'");
 };
 
 /** What a trial means for a signer, in one line. */
@@ -579,7 +580,7 @@ export const trialCheck = (
       return {
         tone: 'bad',
         advisory: true,
-        text: `Tried just now as the safe would send it, the call FAILS: ${networkWords(trial.error.message)} (the network's answer ends here). Carried out like this, it would use the action up.`
+        text: `Tried just now as the safe would send it, the call FAILS with the network's answer "${networkWords(trial.error.message)}". Carried out like this, it would use the action up.`
       };
     default:
       return {

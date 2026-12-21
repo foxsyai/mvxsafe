@@ -266,7 +266,7 @@ describe('a pending call on a contract the safe owns', () => {
     expect(
       screen
         .getByText(
-          /the call FAILS: user error: Endpoint can only be called by owner/
+          /the call FAILS with the network's answer "user error: Endpoint can only be called by owner"/
         )
         .getAttribute('data-tone')
     ).toBe('bad');
