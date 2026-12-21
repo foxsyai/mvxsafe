@@ -1233,6 +1233,22 @@ export const formatAmount = (
 export const shortAddress = (address: string, lead = 8, tail = 6) =>
   !address ? '' : `${address.slice(0, lead)}...${address.slice(-tail)}`;
 
+/** What an endpoint's name can be: anything else a sender wrote is not shown. */
+const ENDPOINT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
+
+/**
+ * The name the History shows for a transaction's function. Any sender chooses
+ * the words at the start of its data, and the API passes them on, so a
+ * stranger could write a sentence of their own in the safe's History
+ * (X-4d5050a27e, 21 Dec 2026).
+ */
+const functionNameOf = (name: unknown) => {
+  if (name === undefined || name === null || name === '') return 'transfer';
+  return typeof name === 'string' && ENDPOINT_NAME.test(name)
+    ? name
+    : 'a call with an invalid function name';
+};
+
 /**
  * The last transactions the safe took part in, newest first. `roles`, when
  * given, puts the failed carry-outs of the board and the proposers first in
@@ -1255,7 +1271,7 @@ export const readHistory = async (
     txHash: transaction.txHash,
     timestamp: Number(transaction.timestamp ?? 0),
     sender: transaction.sender ?? '',
-    functionName: transaction.function ?? 'transfer',
+    functionName: functionNameOf(transaction.function),
     status: transaction.status ?? ''
   }));
   // A failed carry-out may still have paid: its record says which kind it was
