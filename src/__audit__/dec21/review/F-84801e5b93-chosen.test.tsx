@@ -186,6 +186,7 @@ it('a key named by its identifier while the list is not there is shown and can b
   fireEvent.click(screen.getByRole('button', { name: 'Read this key' }));
   await settle();
   expect(screen.getByText(/stops vesting #77/)).toBeInTheDocument();
-  expect(radioOf(10001)).toBeChecked();
+  // The only key on the form: the list never came.
+  expect(screen.getByRole('radio')).toBeChecked();
   expect(propose()).toBeEnabled();
 });
