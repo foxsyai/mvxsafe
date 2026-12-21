@@ -176,6 +176,24 @@ const tokenAmount = async (
 /** From 0.001 EGLD up, a number is also read as an amount of EGLD. */
 const READ_AS_EGLD_FROM = 10n ** 15n;
 
+/** "the number 1,000,000,000,000,000,000, 1 EGLD at 18 decimals" */
+const numberReading = (bytes: Uint8Array): string => {
+  const value = bytesToBigInt(bytes);
+  const asEgld =
+    value >= READ_AS_EGLD_FROM
+      ? `, ${formatUnits(value, 18)} EGLD at 18 decimals`
+      : '';
+  return `the number ${groupDigits(value)}${asEgld}`;
+};
+
+/**
+ * Bytes of a 32-byte value past its leading zeros, up to which it is also read
+ * as a number. A contract's address has 8 zero bytes and then 0500 (24 left),
+ * a system contract's 9 and then 01 (23 left), a wallet's next to none: none
+ * of them is that short, and any amount a token can have is.
+ */
+const ADDRESS_ALSO_A_NUMBER_UP_TO = 22;
+
 /**
  * One argument of a call, as readably as it can be told apart: 32 bytes are an
  * address, a word is text, anything else a number, and long binary is hex.
@@ -187,24 +205,29 @@ const READ_AS_EGLD_FROM = 10n ** 15n;
  */
 export const describeArgument = (bytes: Uint8Array): string => {
   if (bytes.length === 0) return '0';
-  if (bytes.length === 32) return new Address(bytes).toBech32();
+  if (bytes.length === 32) {
+    // An amount padded with zeros to 32 bytes is also an address, of no one:
+    // both are said (audit of 21 Dec 2026, F-f536bd3fc7).
+    const address = new Address(bytes).toBech32();
+    const first = bytes.findIndex((byte) => byte !== 0);
+    const significant = first < 0 ? 0 : bytes.length - first;
+    return significant <= ADDRESS_ALSO_A_NUMBER_UP_TO
+      ? `${address} [or ${numberReading(bytes)}]`
+      : address;
+  }
   const text = decodeText(bytes);
   // One byte is a number far more often than a one-letter word: setTokenFee(100)
   // travels as 0x64, which is also "d" (mvxvest v2, 14 Oct 2026). Both are said.
   if (bytes.length === 1 && /^[A-Za-z]$/.test(text))
     return `${bytes[0]} [or the text "${text}"]`;
   if (/^[A-Za-z][A-Za-z0-9_.\-]*$/.test(text)) {
-    // Up to 8 bytes, a word is just as likely an integer, the size of a u64 or
-    // a small amount: "disabled" is also 7,235,441,138,447,705,444, a fee of
-    // 7.2 EGLD (audit UPG-03, 14 Oct 2026). Both are said. Longer words (role
-    // names, identifiers) are far more likely text and stay text.
-    if (bytes.length > 8) return text;
-    const value = bytesToBigInt(bytes);
-    const asEgld =
-      value >= READ_AS_EGLD_FROM
-        ? `, ${formatUnits(value, 18)} EGLD at 18 decimals`
-        : '';
-    return `${text} [or the number ${groupDigits(value)}${asEgld}]`;
+    // A word is just as likely an integer: "disabled" is also
+    // 7,235,441,138,447,705,444, a fee of 7.2 EGLD (audit UPG-03, 14 Oct
+    // 2026), and "MaxAmount" about 1,427 EGLD. The proposer chooses the bytes,
+    // so a longer word is no safer: both are said, whatever its length (audit
+    // of 21 Dec 2026, F-f536bd3fc7). Past 32 bytes no amount fits: text.
+    if (bytes.length > 32) return text;
+    return `${text} [or ${numberReading(bytes)}]`;
   }
   if (bytes.length <= 32) {
     const value = bytesToBigInt(bytes);
