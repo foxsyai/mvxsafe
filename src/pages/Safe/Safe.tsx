@@ -25,7 +25,8 @@ import {
 import { clockJumped, readNetworkClock } from 'multisig/clock';
 import {
   FAILED_PERFORM_LABELS,
-  FAILED_PERFORM_WORDS
+  FAILED_PERFORM_WORDS,
+  NOT_LOOKED_UP
 } from 'multisig/failedPerform';
 import { Inspection, uncheckedAction } from 'multisig/inspect';
 import {
@@ -68,10 +69,6 @@ const pendingCard =
 const label = 'text-xs text-[#6B7280]';
 const grouped = (count: number) => count.toLocaleString('en-US');
 const HOLDINGS_ROWS = 20;
-// A failed carry-out the History did not look up: it may have paid
-// (F-551b86abaa, 21 Dec 2026).
-const NOT_LOOKED_UP_WORDS =
-  'mvxsafe did not look up what this carry-out did before it failed: what it sent may be gone and the action used up. Check the balances and the explorer before proposing it again.';
 // How long the cards' buttons wait after the cards changed places, so that a
 // press aimed at one card cannot land on the one that just took its place.
 const SETTLE_MS = 1500;
@@ -1683,7 +1680,7 @@ const SafeView = ({ address }: { address: string }) => {
                           entry.failedAs
                             ? FAILED_PERFORM_WORDS[entry.failedAs]
                             : entry.notLookedUp
-                              ? NOT_LOOKED_UP_WORDS
+                              ? NOT_LOOKED_UP.words
                               : 'The network reports this transaction as failed.'
                         }
                       >
@@ -1692,7 +1689,7 @@ const SafeView = ({ address }: { address: string }) => {
                           : entry.failedAs
                             ? FAILED_PERFORM_LABELS[entry.failedAs]
                             : entry.notLookedUp
-                              ? 'failed, not looked up: what it sent may be gone'
+                              ? NOT_LOOKED_UP.label
                               : 'failed'}
                       </span>
                     )}
