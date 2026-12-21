@@ -118,15 +118,16 @@ export const AccountName = ({ address }: { address: string }) => {
       aria-label={`Connected as ${name || address}${label && imported ? ', a name from an imported file' : ''}. Copy the full address.`}
       className='min-w-0 flex-1 truncate text-right text-xs whitespace-nowrap text-[#9AA0A6] hover:text-white sm:flex-none'
     >
-      {copied ? 'Copied' : name || fitAddress(address, count)}
+      {/* Before the name: the button cuts a long text short at its end. */}
       {!copied && label && imported && (
         <span
           title='This name came from an imported file, not from you.'
-          className='ml-1 rounded bg-[#FBBF24]/10 px-1 text-[10px] text-[#FBBF24]'
+          className='mr-1 rounded bg-[#FBBF24]/10 px-1 text-[10px] text-[#FBBF24]'
         >
           imported
         </span>
       )}
+      {copied ? 'Copied' : name || fitAddress(address, count)}
     </button>
   );
 };
