@@ -88,8 +88,16 @@ const main = async () => {
   // when its package.json holds that version): a "latest" below it fails, a release asked for below it is named
   // (X-d49af1fcc2).
   const reached = parseVersion(JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version);
+  // A version that does not read as x.y.z would skip that check without a word (review of the merged fixes).
+  if (!reached) {
+    console.log(
+      "FAILED: this clone's package.json holds no version of the form x.y.z, so whether the release is older " +
+        'than the one main has reached cannot be checked. Pull the newest main.'
+    );
+    process.exit(1);
+  }
   const signedAs = parseVersion(manifest.version);
-  const first = reached && signedAs ? signedAs.findIndex((part, at) => part !== reached[at]) : -1;
+  const first = signedAs ? signedAs.findIndex((part, at) => part !== reached[at]) : -1;
   if (first >= 0 && signedAs[first] < reached[first]) {
     const floor = reached.join('.');
     if (!tag && !dir) {
