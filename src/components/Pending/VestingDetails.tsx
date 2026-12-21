@@ -118,7 +118,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
           return (
             <div key={key.identifier} className='mt-2 first:mt-0'>
               <p>
-                Cancel key <span className={mono}>{key.identifier}</span>
+                Cancel key <span className={mono}>{visible(key.identifier)}</span>
               </p>
               {vesting ? (
                 <>
@@ -128,7 +128,7 @@ export const VestingDetails = ({ details }: { details: Details }) => {
                     <span className={mono}>{vesting.beneficiary}</span>
                   </p>
                   <p className='mt-1'>
-                    {amount(vesting.total, key.decimals)} {vesting.token} in
+                    {amount(vesting.total, key.decimals)} {visible(vesting.token)} in
                     all;{' '}
                     {vesting.cancelledAt > 0
                       ? `vested ${amount(vesting.vested, key.decimals)}`
@@ -176,11 +176,12 @@ export const VestingDetails = ({ details }: { details: Details }) => {
       <p>
         {details.entries.length} vesting
         {details.entries.length === 1 ? '' : 's'} of{' '}
-        <span className={mono}>{details.token}</span>
+        <span className={mono}>{visible(details.token)}</span>
         {details.label ? `, labelled "${visible(details.label)}"` : ''},{' '}
         {details.cancelable ? 'cancelable' : 'not cancelable'}. Paid:{' '}
         <span className='text-white'>
-          {amount(details.paidToken, details.decimals)} {details.token}
+          {amount(details.paidToken, details.decimals)}{' '}
+          {visible(details.token)}
         </span>
         {details.paidEgld > 0n && (
           <span className='text-white'>
@@ -201,7 +202,8 @@ export const VestingDetails = ({ details }: { details: Details }) => {
       {past.length > 0 && (
         <p className={`mt-1 ${amber}`}>
           Claimable as soon as it is created, in all:{' '}
-          {amount(pastAmount, details.decimals)} {details.token} (
+          {amount(pastAmount, details.decimals)}{' '}
+          {visible(details.token)} (
           {releasesOf(pastTranches, pastCliffs, pastCurves)} of {past.length}{' '}
           vesting
           {past.length === 1 ? '' : 's'})
@@ -213,14 +215,15 @@ export const VestingDetails = ({ details }: { details: Details }) => {
             <p>
               {at + 1}. <span className={mono}>{entry.beneficiary}</span>:{' '}
               <span className='text-white'>
-                {amount(entry.total, details.decimals)} {details.token}
+                {amount(entry.total, details.decimals)}{' '}
+                {visible(details.token)}
               </span>
             </p>
             {atCreation[at].amount > 0n && (
               <p className={amber}>
                 Claimable as soon as it is created:{' '}
                 {amount(atCreation[at].amount, details.decimals)}{' '}
-                {details.token} ({shareOf(atCreation[at], entry.schedule)})
+                {visible(details.token)} ({shareOf(atCreation[at], entry.schedule)})
               </p>
             )}
             <ScheduleLines

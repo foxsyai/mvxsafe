@@ -112,7 +112,7 @@ const groupDigits = (raw: bigint) =>
 // --- tokens ------------------------------------------------------------------
 
 /** TICKER-abcdef: 3 to 10 capitals or digits, a dash, six lowercase hex digits. */
-const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
+export const TOKEN_ID = /^[A-Z0-9]{3,10}-[0-9a-f]{6}$/;
 
 export interface TokenMeta {
   /** Null when the API could not say, in which case no amount is formatted. */

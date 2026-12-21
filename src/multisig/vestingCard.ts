@@ -16,7 +16,7 @@ import {
   noteNetworkTime,
   nowSeconds
 } from './clock';
-import { formatUnits, readTokenMeta, visible } from './describe';
+import { formatUnits, readTokenMeta, TOKEN_ID, visible } from './describe';
 import type { Check } from './inspect';
 import { api, networkName } from './network';
 import { textOf } from './text';
@@ -99,10 +99,13 @@ export interface VestingInspection {
 
 const when = utcMinute;
 
+// The token as visible() writes it: a proposer chooses its bytes, and a
+// right-to-left override in it would reorder a line mvxsafe writes (audit of
+// 21 Dec 2026, X-22fbcc9765).
 const amountIn = (raw: bigint, token: string, decimals: number | null) =>
   decimals === null
-    ? `${raw.toString()} base units of ${token}`
-    : `${formatUnits(raw, decimals)} ${token}`;
+    ? `${raw.toString()} base units of ${visible(token)}`
+    : `${formatUnits(raw, decimals)} ${visible(token)}`;
 
 const egldOf = (raw: bigint) => `${formatUnits(raw, 18)} EGLD`;
 
@@ -360,8 +363,11 @@ export const inspectVesting = async (
   const token = tokens[0] ?? '';
   const paidToken = token ? (sums.get(token) ?? 0n) : 0n;
   const paidEgld = sums.get(EGLD_IN_TRANSFERS) ?? 0n;
+  // Only a valid token identifier: any other is a shape mvxsafe never
+  // proposes, said in red, never in a green line (X-22fbcc9765).
   const fungible =
     tokens.length === 1 &&
+    TOKEN_ID.test(token) &&
     !token.match(/-[0-9a-f]{6}-[0-9a-f]+$/) &&
     token !== 'EGLD';
   const usual =
