@@ -789,6 +789,21 @@ const hiddenArgumentsCheck = (wire: WireCall): Check => {
 };
 
 /**
+ * The account the tokens go to that ESDTNFTTransfer and MultiESDTNFTTransfer
+ * carry in their arguments, or '' for any other call, or one that does not
+ * name it as an address.
+ */
+const receiverInArgs = (called: string, args: Uint8Array[]): string => {
+  const inArgs =
+    called === 'ESDTNFTTransfer'
+      ? args[3]
+      : called === 'MultiESDTNFTTransfer'
+        ? args[0]
+        : undefined;
+  return inArgs?.length === 32 ? new Address(inArgs).toBech32() : '';
+};
+
+/**
  * A function called on a wallet: no code there runs it. Only a built-in of the
  * network, a token sent, does something at a wallet. After a token transfer
  * it is the function named after it, at the account the tokens go to, which
@@ -806,13 +821,7 @@ const walletCallChecks = (
   const after = callAfterTransfer(called, args);
   if (after) {
     named = textOf(wireCall(after.endpoint, after.args).endpoint);
-    const inArgs =
-      called === 'ESDTNFTTransfer'
-        ? args[3]
-        : called === 'MultiESDTNFTTransfer'
-          ? args[0]
-          : undefined;
-    if (inArgs?.length === 32) receiver = new Address(inArgs).toBech32();
+    receiver = receiverInArgs(called, args) || receiver;
   } else if (PROTOCOL_BUILTINS.has(called)) return [];
   if (!named || Address.newFromBech32(receiver).isSmartContract()) return [];
   const paid =
@@ -1011,6 +1020,9 @@ export const inspectCall = async (
   }
 
   // Who owns a contract it calls, which is what makes an owner's endpoint work.
+  // One that could not be read is red and held, as an upgrade's is, and the
+  // card offers to check it again (review of the merged fixes, 21 Dec 2026).
+  let unread = false;
   if (
     to &&
     !pinnedVesting &&
@@ -1026,9 +1038,11 @@ export const inspectCall = async (
     }
     if (!facts) {
       checks.push({
-        tone: 'warn',
-        text: 'The contract it calls could not be read just now: whether it holds code, and who owns it, is not known. Refresh before signing.'
+        tone: 'bad',
+        text: 'The contract it calls could not be read just now: whether it holds code, and who owns it, is not known. Check again before signing.'
       });
+      held = true;
+      unread = true;
     } else if (!facts.codeHash) {
       // The form refuses it (CallForm noCode). A contract's address follows
       // from its deployer and nonce, so code can be put there after the
@@ -1048,6 +1062,45 @@ export const inspectCall = async (
               text: `The safe does not own the contract it calls; its owner is ${facts.ownerAddress || 'unknown'}. Owner-only functions will refuse it.`
             }
       );
+    }
+  }
+
+  // ESDTNFTTransfer and MultiESDTNFTTransfer, which the safe runs on itself,
+  // carry the account the tokens go to in their arguments, and a function
+  // named after the tokens runs there: at an address with no code, whatever is
+  // deployed there before this is carried out. Tokens with no function after
+  // them are a payment, as plain EGLD to such an address is (review of the
+  // merged fixes, X-1a24c64c4c, 21 Dec 2026).
+  const receiver =
+    to === safe && !pinnedVesting ? receiverInArgs(called, args) : '';
+  const afterTokens = receiver ? wireAfterTransfer(called, args) : null;
+  if (
+    receiver &&
+    afterTokens &&
+    textOf(afterTokens.endpoint) &&
+    receiver !== safe &&
+    Address.newFromBech32(receiver).isSmartContract() &&
+    !isSystemContract(receiver)
+  ) {
+    let facts: AccountFacts | null = null;
+    try {
+      facts = await readAccountFacts(receiver);
+    } catch {
+      // Said below: whether it holds code is not known.
+    }
+    if (!facts) {
+      checks.push({
+        tone: 'bad',
+        text: `The contract the tokens go to, ${receiver}, could not be read just now: whether it holds code is not known. Check again before signing.`
+      });
+      held = true;
+      unread = true;
+    } else if (!facts.codeHash) {
+      checks.push({
+        tone: 'bad',
+        text: `There is no contract at ${receiver}: it holds no code today. Whoever can deploy at that address can put any code there before this is carried out, and the function called after the tokens would run it. mvxsafe never proposes such a call. Sign and Carry it out are held.`
+      });
+      held = true;
     }
   }
 
@@ -1076,7 +1129,12 @@ export const inspectCall = async (
     });
   }
   if (!vesting?.details)
-    return { checks, perform, ...(held ? { hold: true } : {}) };
+    return {
+      checks,
+      perform,
+      ...(held ? { hold: true } : {}),
+      ...(unread ? { failed: true } : {})
+    };
   // A vesting action's own lines are the only ones that change with the time.
   const before = checks.slice(0, vestingFrom);
   const after = checks.slice(vestingFrom + vesting.checks.length);
