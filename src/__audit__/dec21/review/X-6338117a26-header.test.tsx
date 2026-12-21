@@ -31,9 +31,8 @@ beforeEach(() => {
 });
 
 test('the mark comes before a long imported name, where cutting it short cannot hide it', async () => {
-  importSafes(
-    JSON.stringify({ app: 'mvxsafe', safes: [], labels: { [STRANGER]: LONG } })
-  );
+  const labels = { [STRANGER]: LONG };
+  importSafes(JSON.stringify({ app: 'mvxsafe', safes: [], labels }));
   await act(async () => {
     render(<AccountName address={STRANGER} />);
   });

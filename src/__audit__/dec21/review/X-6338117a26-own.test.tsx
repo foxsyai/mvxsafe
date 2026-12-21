@@ -102,9 +102,8 @@ test('an own list that cannot be stored is worked out once, not on every lookup'
     expect(isImported(MEMBER)).toBe(false);
     labelInUse(STRANGER, 'Finance lead');
   }
-  expect(writes.filter((key) => key === OWN_KEY).length).toBeLessThanOrEqual(
-    1
-  );
+  const ownWrites = writes.filter((key) => key === OWN_KEY);
+  expect(ownWrites.length).toBeLessThanOrEqual(1);
 });
 
 test('an import whose names cannot be stored says so', async () => {
