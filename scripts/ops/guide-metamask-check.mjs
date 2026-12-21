@@ -9,6 +9,7 @@
 // CHROMIUM names a browser to use instead of Playwright's own. Exits 1 on any
 // failure.
 import { chromium } from '@playwright/test';
+import { printable } from './printable.mjs';
 
 const SITE = (process.env.SITE ?? 'https://mvxsafe.io').replace(/\/$/, '');
 const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(SITE);
@@ -35,8 +36,9 @@ page.on('console', (message) => {
 });
 
 let failed = false;
+// Every check's text holds what the page chose (a title, its messages): printed only as printable text.
 const check = (ok, text) => {
-  console.log(`${ok ? '  ok  ' : ' FAIL '} ${text}`);
+  console.log(`${ok ? '  ok  ' : ' FAIL '} ${printable(text)}`);
   if (!ok) failed = true;
 };
 
