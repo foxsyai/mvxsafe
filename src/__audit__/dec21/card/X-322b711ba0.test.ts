@@ -63,6 +63,21 @@ describe('control: upgradeContract', () => {
     ).toMatch(/^Replace the code of the contract /);
     expect(builtInRefusal('upgradeContract')).not.toBe('');
   });
+
+  // Held as upgrade is: mvxsafe proposes neither, and its upgrades go through
+  // "Upgrade a contract", which copies the code from a source (21 Dec 2026).
+  test('a red line says the code is replaced, and Sign is held', async () => {
+    const inspection = await inspectAction(
+      call('upgradeContract', [CODE, METADATA]),
+      SAFE
+    );
+    expect(
+      red(inspection.checks).some((check) =>
+        /replaces the contract's code/.test(check.text)
+      )
+    ).toBe(true);
+    expect(inspection.hold).toBe(true);
+  });
 });
 
 describe('X-322b711ba0: upgrade', () => {

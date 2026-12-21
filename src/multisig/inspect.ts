@@ -931,13 +931,16 @@ export const inspectCall = async (
   checks.push(...tooLong);
   // "upgrade" replaces the code as upgradeContract does, under a name a
   // contract's own function could seem to have; the trial can call it a
-  // failure. mvxsafe never proposes it (audit of 21 Dec 2026, X-322b711ba0).
+  // failure (audit of 21 Dec 2026, X-322b711ba0). mvxsafe proposes neither:
+  // its upgrades copy the code from a source the board can check, so both
+  // hold Sign.
   let held =
     wire.carried > 0 ||
     badName.length > 0 ||
     badAfter.length > 0 ||
     tooLong.length > 0 ||
-    textOf(wire.endpoint) === 'upgrade';
+    textOf(wire.endpoint) === 'upgrade' ||
+    textOf(wire.endpoint) === 'upgradeContract';
 
   // A plain EGLD transfer: nothing to try, a wallet runs nothing.
   if (name === 'SendTransferExecute' && !hasFunction) {
