@@ -75,9 +75,9 @@ describe('control: a few tokens', () => {
     expect(mockReads.tokens).toBe(2);
     expect(sentence).not.toMatch(/not read/);
     const inspection = await inspectAction(tokens(2), SAFE);
-    expect(
-      inspection.checks.some((check) => /not read/.test(check.text))
-    ).toBe(false);
+    expect(inspection.checks.some((check) => /not read/.test(check.text))).toBe(
+      false
+    );
     expect(inspection.hold).toBeUndefined();
   });
 });
