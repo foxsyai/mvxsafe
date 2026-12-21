@@ -493,23 +493,31 @@ export const Safes = () => {
 
               <dl className='mt-4 flex items-start justify-between gap-6 text-sm'>
                 <div>
-                  <dt className='text-xs text-[#6B7280]'>
-                    {primary ? primary.identifier : 'EGLD'}
-                  </dt>
+                  {/* The EGLD always, and a token only under it: anyone can
+                      send a safe a token, under a name and in an amount of
+                      their choosing, and one used to take the EGLD's place on
+                      the card (F-fbdd3a851c, 21 Dec 2026). */}
+                  <dt className='text-xs text-[#6B7280]'>EGLD</dt>
                   <dd className='mt-1 text-white'>
-                    {card
-                      ? primary
-                        ? primary.amount.toLocaleString('en-US', {
-                            maximumFractionDigits: 0
-                          })
-                        : card.egld.toFixed(2)
-                      : '...'}
-                    {primary?.valueUsd ? (
-                      <span className='ml-1.5 text-xs text-[#6B7280]'>
-                        {formatUsd(primary.valueUsd)}
-                      </span>
-                    ) : null}
+                    {card ? card.egld.toFixed(2) : '...'}
                   </dd>
+                  {primary && (
+                    <>
+                      <dt className='mt-2 text-xs text-[#6B7280]'>
+                        {primary.identifier}
+                      </dt>
+                      <dd className='mt-1 text-white'>
+                        {primary.amount.toLocaleString('en-US', {
+                          maximumFractionDigits: 0
+                        })}
+                        <span className='ml-1.5 text-xs text-[#6B7280]'>
+                          {primary.valueUsd
+                            ? formatUsd(primary.valueUsd)
+                            : 'no price known'}
+                        </span>
+                      </dd>
+                    </>
+                  )}
                 </div>
                 <div className='text-right'>
                   <dt className='text-xs text-[#6B7280]'>Signatures needed</dt>
