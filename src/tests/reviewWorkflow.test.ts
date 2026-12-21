@@ -416,6 +416,11 @@ describe('the hand check covers what the clean-up takes from main, at its depth'
     'tools/.claude-plugin/hooks/hooks.json',
     '.mcp.json',
     'scripts/.mcp.json',
+    // Other letter cases at any depth: a maintainer's Mac opens them as the
+    // names above (F-bf74f8137a, audit of 21 Dec 2026).
+    'src/.Claude/settings.json',
+    'tools/.Claude-Plugin/plugin.json',
+    'scripts/.MCP.json',
     'bunfig.toml',
     '.bunfig.toml',
     '.npmrc',
@@ -436,7 +441,6 @@ describe('the hand check covers what the clean-up takes from main, at its depth'
     'src/bunfig.toml',
     'src/.npmrc',
     'docs/claude-notes.md',
-    'src/.Claude/settings.json',
     'src/multisig/actions.ts'
   ])('leaves %s to the review, as the clean-up leaves it (control)', (path) => {
     expect({ path, ...judge(path) }).toEqual({

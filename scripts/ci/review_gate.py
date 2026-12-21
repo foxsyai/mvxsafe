@@ -258,7 +258,7 @@ def glob_base(pattern):
 GH_FLAGS = {  # gh pr <subcommand>: flag -> kind of value (None: a switch)
     "comment": {"-b": "text", "--body": "text", "-F": "stdin", "--body-file": "stdin",
                 "--edit-last": None, "--create-if-none": None, "--yes": None, "-R": "repo", "--repo": "repo"},
-    "view": {"-c": None, "--comments": None, "--json": "fields", "-R": "repo", "--repo": "repo"},
+    "view": {"--json": "fields", "-R": "repo", "--repo": "repo"},
     "diff": {"--name-only": None, "--patch": None, "--color": "color", "-R": "repo", "--repo": "repo"},
 }
 # Outside quotes: operators, expansions, globbing, brace and tilde expansion, comments.
@@ -358,6 +358,11 @@ def check_bash(args, verdict, repo, pr):
         word = words[i]
         if word.startswith("-") and word != "-":
             name, eq, value = word.partition("=") if word.startswith("--") else (word, "", "")
+            # gh prints the comments with no word of who each author is to the repository, so anyone's
+            # could read as a maintainer's (X-0db328789c, audit of 21 Dec 2026).
+            if sub == "view" and name in ("-c", "--comments"):
+                raise Refused("gh pr view does not show the comments here: read ./.review-diff/discussion.md, "
+                              "which says what each author is to the repository")
             if name not in flags:
                 raise Refused(f"gh pr {sub} does not allow {name!r} here")
             kind = flags[name]
