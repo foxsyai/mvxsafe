@@ -116,6 +116,54 @@ const write = (labels: Labels) => {
 
 export const getLabels = (): Labels => read();
 
+// The addresses whose name came from an import file and that the visitor has
+// not saved as their own since. A name is shown in place of its address, so
+// one written by whoever wrote the file says so beside it, clash or no clash
+// (X-6338117a26, 21 Dec 2026). Kept apart from the names, so the export file
+// and every reader of the names stay as they were; parsed once per stored
+// text, like the names (BRW-04).
+const IMPORTED_KEY = 'mvxsafe.importedLabels';
+let importedParsed: { raw: string | null; set: Set<string> } | null = null;
+
+/** The stored set, shared: not to be changed in place. */
+const importedSet = (): Set<string> => {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(IMPORTED_KEY);
+  } catch {
+    return new Set();
+  }
+  if (importedParsed && importedParsed.raw === raw) return importedParsed.set;
+  let set = new Set<string>();
+  try {
+    const value: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(value)) {
+      set = new Set(
+        value.filter(
+          (address): address is string =>
+            typeof address === 'string' && ADDRESS.test(address)
+        )
+      );
+    }
+  } catch {
+    // Unreadable: no name is shown as imported.
+  }
+  importedParsed = { raw, set };
+  return set;
+};
+
+const writeImported = (set: Set<string>) => {
+  try {
+    window.localStorage.setItem(IMPORTED_KEY, JSON.stringify([...set]));
+  } catch {
+    // A browser that refuses storage does not remember the names either.
+  }
+};
+
+/** True when the address's name came from an import file, not the visitor. */
+export const isImported = (address: string): boolean =>
+  importedSet().has(address) && getLabel(address) !== '';
+
 export const getLabel = (address: string): string => {
   const labels = lookup();
   return Object.prototype.hasOwnProperty.call(labels, address)
@@ -131,6 +179,9 @@ export const setLabel = (address: string, label: string): string => {
   if (shown) labels[address] = shown;
   else delete labels[address];
   write(labels);
+  // Saved by the visitor: the name is theirs now, wherever it came from.
+  const imported = new Set(importedSet());
+  if (imported.delete(address)) writeImported(imported);
   // Components read this through a hook that listens for the event below, so a
   // name typed in one place appears everywhere at once.
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
@@ -147,7 +198,9 @@ const LABEL_LENGTH = 40;
  * so a name already in use for another address, here or earlier in the file,
  * is marked "(imported)", as a safe's name is (RED-05); without it two
  * addresses read the same on the page (FIN-WEB-03, 5 Dec 2026). A name the
- * visitor gave an address is never replaced.
+ * visitor gave an address is never replaced. The names of the saved safes
+ * (`alsoTaken`) count as in use too, and every name added is kept as imported
+ * until the visitor saves it (X-6338117a26, 21 Dec 2026).
  *
  * The marks tried are remembered: trying them all again from the first for
  * every name made a file of n names that clash cost n * n / 2 tries and froze
@@ -156,11 +209,13 @@ const LABEL_LENGTH = 40;
  * long names that begin alike share their candidates, and so share it.
  */
 export const mergeLabels = (
-  incoming: unknown
+  incoming: unknown,
+  alsoTaken: string[] = []
 ): { added: number; marked: number } => {
   const fresh = clean(incoming);
   const labels = read();
-  const taken = new Set(Object.values(labels).map(nameKey));
+  const taken = new Set([...Object.values(labels), ...alsoTaken].map(nameKey));
+  const imported = new Set(importedSet());
   // The next mark worth trying for a stem: every one before it is taken, and
   // taken only grows.
   const nextAttempt = new Map<string, number>();
@@ -187,10 +242,12 @@ export const mergeLabels = (
     }
     if (label !== wanted) marked++;
     labels[address] = label;
+    imported.add(address);
     taken.add(nameKey(label));
     added++;
   }
   write(labels);
+  writeImported(imported);
   window.dispatchEvent(new CustomEvent('mvxsafe:labels'));
   return { added, marked };
 };

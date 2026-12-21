@@ -1,5 +1,10 @@
 import { MouseEvent, useEffect, useState } from 'react';
-import { getLabel, readHerotag, setLabel } from 'multisig/addressBook';
+import {
+  getLabel,
+  isImported,
+  readHerotag,
+  setLabel
+} from 'multisig/addressBook';
 import { explorerUrl } from 'multisig/network';
 import { shortAddress } from 'multisig/reads';
 
@@ -29,6 +34,8 @@ export const AddressLine = ({
 }: AddressLineProps) => {
   const [copied, setCopied] = useState(false);
   const [label, setLocalLabel] = useState(() => getLabel(address));
+  // The name came from an import file: said beside it (X-6338117a26).
+  const [imported, setImported] = useState(() => isImported(address));
   const [herotag, setHerotag] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -42,6 +49,7 @@ export const AddressLine = ({
   if (shownFor !== address) {
     setShownFor(address);
     setLocalLabel(getLabel(address));
+    setImported(isImported(address));
     setHerotag('');
     setEditing(false);
     setDraft('');
@@ -51,7 +59,10 @@ export const AddressLine = ({
 
   // A name typed in one place should appear everywhere it is shown.
   useEffect(() => {
-    const refresh = () => setLocalLabel(getLabel(address));
+    const refresh = () => {
+      setLocalLabel(getLabel(address));
+      setImported(isImported(address));
+    };
     window.addEventListener('mvxsafe:labels', refresh);
     return () => window.removeEventListener('mvxsafe:labels', refresh);
   }, [address]);
@@ -92,6 +103,7 @@ export const AddressLine = ({
       return;
     }
     setLocalLabel(stored);
+    setImported(isImported(address));
     setRefused(false);
     setEditing(false);
   };
@@ -156,6 +168,15 @@ export const AddressLine = ({
       >
         {shown}
       </a>
+
+      {label && imported && (
+        <span
+          title='This name came from an imported file, not from you. Saving it as your own name takes this mark away.'
+          className='rounded bg-[#FBBF24]/10 px-1.5 py-0.5 text-[10px] text-[#FBBF24]'
+        >
+          imported
+        </span>
+      )}
 
       {herotag && !label && (
         <span className='rounded bg-[#2A2A32] px-1.5 py-0.5 text-[10px] text-[#9AA0A6]'>
