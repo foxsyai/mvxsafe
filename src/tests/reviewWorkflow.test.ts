@@ -2,10 +2,12 @@
  * @jest-environment node
  */
 // The review workflow, brought in line with foxleague-agent's on 6 Dec 2026:
-// - the runs: Claude Fable 5.2 at high effort first, then Claude Opus 5.5 at
-//   extra-high effort on the same token, then the backup token with Fable and
-//   last with Opus; a run starts only when the one before it provably reached
-//   no model, and the verdict names the run that gave it;
+// - the runs: Claude Fable 5.2 at high effort on the main token first, then
+//   Fable on the backup token, then Claude Opus 5.5 at extra-high effort on the
+//   main token and last Opus on the backup token (the owner's choice of 22 Dec
+//   2026: Fable on both tokens before Opus); a run starts only when the one
+//   before it provably reached no model. The verdict names the run that gave
+//   it;
 // - what Bun and npm would load from the root of the checkout is removed before
 //   the review (foxleague-agent's REV-2);
 // - every file of the change is diffed as text but known binary kinds
@@ -61,25 +63,25 @@ const RUNS = [
     name: 'Claude Code review',
     token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
     args: 'claude_args: &review_args |',
-    after: null
-  },
-  {
-    name: 'Claude Code review with Opus',
-    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
-    args: 'claude_args: &opus_args |',
-    after: 'steps.started.outputs.retry'
+    when: null
   },
   {
     name: 'Claude Code review on the backup token',
     token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}',
     args: 'claude_args: *review_args',
-    after: 'steps.started_opus.outputs.retry'
+    when: "steps.started.outputs.next == 'backup'"
+  },
+  {
+    name: 'Claude Code review with Opus',
+    token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN }}',
+    args: 'claude_args: &opus_args |',
+    when: "steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main'"
   },
   {
     name: 'Claude Code review on the backup token with Opus',
     token: 'secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}',
     args: 'claude_args: *opus_args',
-    after: 'steps.started_backup.outputs.retry'
+    when: "steps.started_opus.outputs.next == 'backup'"
   }
 ];
 
@@ -100,7 +102,7 @@ describe('the review runs, as in foxleague-agent', () => {
     expect(fable.slice(2).join('\n')).toContain('--allowedTools');
   });
 
-  it('runs main Fable, main Opus, backup Fable, backup Opus, each only after the one before it', () => {
+  it('runs main Fable, backup Fable, main Opus, backup Opus, each only after the one before it', () => {
     for (const run of RUNS) {
       const text = step(run.name);
       expect(text).toContain(`claude_code_oauth_token: \${{ ${run.token}`);
@@ -110,8 +112,8 @@ describe('the review runs, as in foxleague-agent', () => {
         'path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}'
       );
       expect(text).toMatch(/prompt: (&|\*)review_prompt/);
-      if (run.after) {
-        expect(text).toContain(`if: \${{ ${run.after} == 'true' }}`);
+      if (run.when) {
+        expect(text).toContain(`if: \${{ ${run.when} }}`);
       } else {
         expect(text).not.toMatch(/^\s+if:/m);
       }
@@ -123,17 +125,36 @@ describe('the review runs, as in foxleague-agent', () => {
   });
 
   it('checks between the runs with one script, naming the token of the run it may start', () => {
-    expect(stepEnv('Did the review reach the model').NEXT).toBe('main');
+    // After Fable on the main token: Fable on the backup token (Opus on the
+    // main token when no backup token is set).
+    expect(stepEnv('Did the review reach the model').NEXT).toBe('backup');
+    expect(stepEnv('Did the review reach the model').IF_NO_BACKUP).toBe('main');
+    expect(stepEnv('Did the backup review reach the model').NEXT).toBe('main');
     expect(stepEnv('Did the Opus review reach the model').NEXT).toBe('backup');
-    expect(stepEnv('Did the backup review reach the model').NEXT).toBe(
-      'backup'
-    );
-    expect(step('Did the Opus review reach the model')).toContain(
-      'run: *reached_model'
+    expect(
+      stepEnv('Did the Opus review reach the model').IF_NO_BACKUP
+    ).toBeUndefined();
+    expect(step('Did the review reach the model')).toContain(
+      'run: &reached_model |'
     );
     expect(step('Did the backup review reach the model')).toContain(
       'run: *reached_model'
     );
+    expect(step('Did the Opus review reach the model')).toContain(
+      'run: *reached_model'
+    );
+    // Each check follows the run it checks.
+    const order = [
+      'Claude Code review',
+      'Did the review reach the model',
+      'Claude Code review on the backup token',
+      'Did the backup review reach the model',
+      'Claude Code review with Opus',
+      'Did the Opus review reach the model',
+      'Claude Code review on the backup token with Opus'
+    ].map((name) => workflow.indexOf(`      - name: ${name}\n`));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
 
@@ -150,11 +171,13 @@ const REACHED = {
   modelUsage: { 'claude-fable-5-2': { inputTokens: 1000 } }
 };
 
-// The check after a run, in a fresh RUNNER_TEMP: whether the next run starts,
-// and whether the record it read is still there.
+// The check after a run, in a fresh RUNNER_TEMP: the token of the run it
+// starts ("next=" when none starts) and whether the record it read is still
+// there.
 const check = (opts: {
   next: 'main' | 'backup';
   backup: boolean;
+  ifNoBackup?: 'main';
   record?: object | object[];
   verdict?: string;
 }) =>
@@ -172,47 +195,72 @@ const check = (opts: {
       RUNNER_TEMP: temp,
       GITHUB_OUTPUT: out,
       NEXT: opts.next,
-      HAS_BACKUP: String(opts.backup)
+      HAS_BACKUP: String(opts.backup),
+      ...(opts.ifNoBackup ? { IF_NO_BACKUP: opts.ifNoBackup } : {})
     });
     expect(run.status).toBe(0);
     return {
-      retry: readFileSync(out, 'utf8').trim(),
+      next: readFileSync(out, 'utf8').trim(),
       recordKept: existsSync(record),
       output: run.output
     };
   });
 
 describe('the check between two runs', () => {
-  it('starts the Opus run on the main token when Fable reached no model, without a backup token', () => {
-    const got = check({ next: 'main', backup: false, record: NO_MODEL });
-    expect(got.retry).toBe('retry=true');
-    expect(got.output).toContain('on the main token');
+  it('starts Fable on the backup token when Fable reached no model on the main token', () => {
+    const got = check({
+      next: 'backup',
+      backup: true,
+      ifNoBackup: 'main',
+      record: NO_MODEL
+    });
+    expect(got.next).toBe('next=backup');
+    expect(got.output).toContain('on the backup token');
     // The next run writes its own record: this one must not be read again.
     expect(got.recordKept).toBe(false);
   });
 
-  it('starts a backup run only when the backup token is set', () => {
-    expect(
-      check({ next: 'backup', backup: true, record: NO_MODEL }).retry
-    ).toBe('retry=true');
-    expect(
-      check({ next: 'backup', backup: false, record: NO_MODEL }).retry
-    ).toBe('retry=false');
+  it('goes on to Opus on the main token when no backup token is set', () => {
+    const got = check({
+      next: 'backup',
+      backup: false,
+      ifNoBackup: 'main',
+      record: NO_MODEL
+    });
+    expect(got.next).toBe('next=main');
+    expect(got.output).toContain('on the main token');
+    expect(got.recordKept).toBe(false);
+  });
+
+  it('starts Opus on the main token when Fable reached no model on the backup token', () => {
+    expect(check({ next: 'main', backup: true, record: NO_MODEL }).next).toBe(
+      'next=main'
+    );
+  });
+
+  it('starts Opus on the backup token only when the backup token is set', () => {
+    expect(check({ next: 'backup', backup: true, record: NO_MODEL }).next).toBe(
+      'next=backup'
+    );
+    const got = check({ next: 'backup', backup: false, record: NO_MODEL });
+    expect(got.next).toBe('next=');
+    expect(got.output).toContain('no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret');
   });
 
   it('never starts another run after one that reached the model, recorded a verdict or left no record', () => {
-    expect(check({ next: 'main', backup: true, record: REACHED }).retry).toBe(
-      'retry=false'
+    expect(check({ next: 'main', backup: true, record: REACHED }).next).toBe(
+      'next='
     );
     expect(
       check({
-        next: 'main',
+        next: 'backup',
         backup: true,
+        ifNoBackup: 'main',
         record: NO_MODEL,
         verdict: 'block\nhigh: the recipient differs\n'
-      }).retry
-    ).toBe('retry=false');
-    expect(check({ next: 'main', backup: true }).retry).toBe('retry=false');
+      }).next
+    ).toBe('next=');
+    expect(check({ next: 'main', backup: true }).next).toBe('next=');
   });
 });
 
@@ -269,39 +317,46 @@ const FABLE_WROTE = {
 describe('a run whose own model never answered', () => {
   it('starts the next run when only Haiku answered', () => {
     const got = check({
-      next: 'main',
+      next: 'backup',
       backup: true,
+      ifNoBackup: 'main',
       record: [INIT_FABLE, ONLY_HAIKU]
     });
-    expect(got.retry).toBe('retry=true');
+    expect(got.next).toBe('next=backup');
     expect(got.recordKept).toBe(false);
   });
 
   it('starts the next run when Fable is in the usage but wrote nothing', () => {
     expect(
       check({ next: 'main', backup: true, record: [INIT_FABLE, FABLE_SILENT] })
-        .retry
-    ).toBe('retry=true');
+        .next
+    ).toBe('next=main');
   });
 
   it('judges the Opus run by what Opus wrote', () => {
     expect(
       check({ next: 'backup', backup: true, record: [INIT_OPUS, ONLY_HAIKU] })
-        .retry
-    ).toBe('retry=true');
+        .next
+    ).toBe('next=backup');
   });
 
   it("never starts another run once the run's own model wrote something", () => {
     expect(
       check({ next: 'main', backup: true, record: [INIT_FABLE, FABLE_WROTE] })
-        .retry
-    ).toBe('retry=false');
+        .next
+    ).toBe('next=');
   });
 });
 
-// Enforce verdict with the outcomes of the four runs ('' when a run never
-// started, as GitHub gives a skipped step's outcome as "skipped").
-const enforce = (outcomes: string[], verdict?: string) =>
+// Enforce verdict with the outcomes of the four runs ('skipped' when a run
+// never started, as GitHub gives a skipped step's outcome).
+type Outcomes = {
+  mainFable: string;
+  backupFable: string;
+  mainOpus: string;
+  backupOpus: string;
+};
+const enforce = (outcomes: Outcomes, verdict?: string) =>
   withFolder((temp) => {
     if (verdict) {
       writeFileSync(join(temp, 'claude-review-verdict'), verdict);
@@ -311,10 +366,10 @@ const enforce = (outcomes: string[], verdict?: string) =>
       RUNNER_TEMP: temp,
       GITHUB_OUTPUT: out,
       GITHUB_STEP_SUMMARY: join(temp, 'summary'),
-      RUN_MAIN_FABLE: outcomes[0],
-      RUN_MAIN_OPUS: outcomes[1],
-      RUN_BACKUP_FABLE: outcomes[2],
-      RUN_BACKUP_OPUS: outcomes[3]
+      RUN_MAIN_FABLE: outcomes.mainFable,
+      RUN_BACKUP_FABLE: outcomes.backupFable,
+      RUN_MAIN_OPUS: outcomes.mainOpus,
+      RUN_BACKUP_OPUS: outcomes.backupOpus
     });
     return {
       status: run.status,
@@ -326,7 +381,12 @@ const enforce = (outcomes: string[], verdict?: string) =>
 describe('the verdict names the run that gave it', () => {
   it('names Fable on the main token when the first run gave it', () => {
     const got = enforce(
-      ['success', 'skipped', 'skipped', 'skipped'],
+      {
+        mainFable: 'success',
+        backupFable: 'skipped',
+        mainOpus: 'skipped',
+        backupOpus: 'skipped'
+      },
       'pass\nread every file\n'
     );
     expect(got.status).toBe(0);
@@ -336,17 +396,54 @@ describe('the verdict names the run that gave it', () => {
     );
   });
 
-  it('names Opus on the main token after Fable reached no model', () => {
+  it('names Fable on the backup token after Fable reached no model on the main token', () => {
     const got = enforce(
-      ['failure', 'success', 'skipped', 'skipped'],
+      {
+        mainFable: 'failure',
+        backupFable: 'success',
+        mainOpus: 'skipped',
+        backupOpus: 'skipped'
+      },
       'block\nhigh: the amount differs\n'
     );
     expect(got.status).toBe(1);
+    expect(got.by).toBe('by=Fable 5.2 high on the backup token');
+  });
+
+  it('names Opus on the main token after Fable reached no model on both tokens', () => {
+    const got = enforce(
+      {
+        mainFable: 'failure',
+        backupFable: 'failure',
+        mainOpus: 'success',
+        backupOpus: 'skipped'
+      },
+      'pass\nread every file\n'
+    );
+    expect(got.status).toBe(0);
+    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+  });
+
+  it('names Opus on the main token after Fable without a backup token', () => {
+    const got = enforce(
+      {
+        mainFable: 'failure',
+        backupFable: 'skipped',
+        mainOpus: 'success',
+        backupOpus: 'skipped'
+      },
+      'pass\nread every file\n'
+    );
     expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
   });
 
   it('names the last run when no run recorded a verdict', () => {
-    const got = enforce(['failure', 'failure', 'failure', 'failure']);
+    const got = enforce({
+      mainFable: 'failure',
+      backupFable: 'failure',
+      mainOpus: 'failure',
+      backupOpus: 'failure'
+    });
     expect(got.status).toBe(1);
     expect(got.output).toContain(
       'the last run: Opus 5.5 xhigh on the backup token'
