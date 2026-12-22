@@ -55,6 +55,11 @@ export interface TokenBalance {
   amount: number;
   /** What the API says it is worth, when the token has a market price. */
   valueUsd?: number;
+  /**
+   * The API has a price, but the token's pools hold almost nothing next to its
+   * market cap: nobody could sell at it, so no value is kept (22 Dec 2026).
+   */
+  lowLiquidity?: boolean;
 }
 
 export interface SafeOverview {
@@ -190,6 +195,7 @@ interface TokenResponse {
   balance: string;
   decimals?: number;
   valueUsd?: number;
+  isLowLiquidity?: boolean;
 }
 
 /**
@@ -268,8 +274,14 @@ export const readBalances = async (address: string, withNfts = true) => {
         balance: token.balance,
         decimals: token.decimals ?? 18,
         amount: toNumber(token.balance, token.decimals ?? 18),
+        // A price nobody could sell at is not a value: anyone can send a safe
+        // such a token, and it led the card and swelled the total. The API
+        // marks it (22 Dec 2026).
         valueUsd:
-          typeof token.valueUsd === 'number' ? token.valueUsd : undefined
+          typeof token.valueUsd === 'number' && token.isLowLiquidity !== true
+            ? token.valueUsd
+            : undefined,
+        ...(token.isLowLiquidity === true ? { lowLiquidity: true } : {})
       }))
       .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
   };
@@ -292,6 +304,9 @@ export const featuredToken = (
   if (best?.valueUsd) return best;
   return tokens.length === 1 ? tokens[0] : undefined;
 };
+
+/** Said where a value would stand, for a token whose price is not counted. */
+export const LOW_LIQUIDITY = 'low liquidity, not counted';
 
 export const worthOf = (
   egld: number,

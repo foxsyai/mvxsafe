@@ -11,6 +11,7 @@ import {
   featuredToken,
   formatUsd,
   IDENTITY_LINE,
+  LOW_LIQUIDITY,
   readCard,
   readUserRole,
   SafeCard,
@@ -79,7 +80,8 @@ const cachedBalances = (card: any): SafeCard | null => {
         balance: typeof token.balance === 'string' ? token.balance : '0',
         decimals: finite(token.decimals) ? token.decimals : 0,
         amount: token.amount,
-        ...(finite(token.valueUsd) ? { valueUsd: token.valueUsd } : {})
+        ...(finite(token.valueUsd) ? { valueUsd: token.valueUsd } : {}),
+        ...(token.lowLiquidity === true ? { lowLiquidity: true } : {})
       }))
   };
 };
@@ -536,7 +538,9 @@ export const Safes = () => {
                         <span className='ml-1.5 text-xs text-[#6B7280]'>
                           {primary.valueUsd
                             ? formatUsd(primary.valueUsd)
-                            : 'no price known'}
+                            : primary.lowLiquidity
+                              ? LOW_LIQUIDITY
+                              : 'no price known'}
                         </span>
                       </dd>
                     </>
