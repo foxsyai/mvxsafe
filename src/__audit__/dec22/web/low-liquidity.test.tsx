@@ -78,7 +78,9 @@ test("the safe's page lists it without a value and says why", async () => {
   connectAs(ALICE);
   await renderSafe(SAFE);
   expect(await screen.findByText('ONE-f9954f')).toBeInTheDocument();
-  expect(screen.getByText('low liquidity, not counted')).toBeInTheDocument();
+  expect(
+    screen.getByText('low liquidity, value not shown')
+  ).toBeInTheDocument();
   expect(document.body.textContent).not.toContain('93,125');
 });
 
@@ -115,5 +117,7 @@ test('the card kept for the list still says why', () => {
       <Safes />
     </MemoryRouter>
   );
-  expect(screen.getByText('low liquidity, not counted')).toBeInTheDocument();
+  expect(
+    screen.getByText('low liquidity, value not shown')
+  ).toBeInTheDocument();
 });

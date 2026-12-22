@@ -306,7 +306,7 @@ export const featuredToken = (
 };
 
 /** Said where a value would stand, for a token whose price is not counted. */
-export const LOW_LIQUIDITY = 'low liquidity, not counted';
+export const LOW_LIQUIDITY = 'low liquidity, value not shown';
 
 export const worthOf = (
   egld: number,
