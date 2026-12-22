@@ -173,6 +173,12 @@ export const Safes = () => {
           }
           return next;
         });
+        setCodeSeen((current) => {
+          if (!current[safe.address]) return current;
+          const next = { ...current };
+          delete next[safe.address];
+          return next;
+        });
         setUnread((current) => {
           if (!current.has(safe.address)) return current;
           const next = new Set(current);

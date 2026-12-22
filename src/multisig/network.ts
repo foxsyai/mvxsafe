@@ -84,9 +84,9 @@ class ViewProvider extends ApiNetworkProvider {
 }
 
 /**
- * True when the contract itself answered: a refusal with the node's code, or
- * an answer that does not decode (viewController.ts). Its words are its own
- * and say nothing of the network.
+ * True when the contract itself answered: a refusal with the node's code, an
+ * answer that does not decode (viewController.ts) or a call refused in its
+ * trial (trialAsSafe). Its words are its own and say nothing of the network.
  */
 const contractAnswered = (error: unknown): boolean =>
   (error as any)?.answered === true ||
