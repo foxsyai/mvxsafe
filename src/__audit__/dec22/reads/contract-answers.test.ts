@@ -165,11 +165,8 @@ test.each(WORDS)(
   }
 );
 
-test.each([
-  ['out of gas', 'not enough gas'],
-  ['execution failed', 'unreachable']
-])('the node\'s "%s" is the contract\'s answer too', async (code, message) => {
-  answerQueriesWith(refusal(code, message));
+test("a trap, whatever the node calls it, is the contract's answer too", async () => {
+  answerQueriesWith(refusal('execution failed', 'unreachable'));
   expect(network.isTransient(await thrown())).toBe(false);
 });
 
@@ -203,6 +200,7 @@ test('control: the API saying 429 is not an answer and holds the queue', async (
 
 test.each([
   ['the gateway failing', refusal('internal_issue', 'sending request error')],
+  ['the node out of gas', refusal('out of gas', 'not enough gas')],
   ['a node without the contract', refusal('contract not found', 'no account')],
   ['a body that is not JSON', { status: 502, data: '<html>Bad gateway' }],
   ['a dropped connection', { drop: 'socket hang up' }]

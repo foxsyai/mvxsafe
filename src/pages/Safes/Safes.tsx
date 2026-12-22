@@ -7,6 +7,7 @@ import { KnownSafe } from 'config/safes';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import { clearCache, forget } from 'multisig/network';
 import {
+  CodeSeen,
   featuredToken,
   formatUsd,
   IDENTITY_LINE,
@@ -120,6 +121,8 @@ export const Safes = () => {
   const [roles, setRoles] = useState<Record<string, Role>>({});
   // Safes whose last read was refused; they are being asked again.
   const [unread, setUnread] = useState<Set<string>>(new Set());
+  // What the API said of the contracts whose last read was refused.
+  const [codeSeen, setCodeSeen] = useState<Record<string, CodeSeen>>({});
 
   const listAlive = useRef(true);
   useEffect(() => {
@@ -177,8 +180,11 @@ export const Safes = () => {
           return next;
         });
         return true;
-      } catch {
+      } catch (failure) {
         // Refused or lost: marked, and asked again by itself (see retryLater).
+        const seen = (failure as { seen?: CodeSeen } | undefined)?.seen;
+        if (seen)
+          setCodeSeen((current) => ({ ...current, [safe.address]: seen }));
         setUnread((current) => new Set(current).add(safe.address));
         return false;
       }
@@ -429,6 +435,11 @@ export const Safes = () => {
         {safes.map((safe) => {
           const card = cards[safe.address];
           const primary = card ? featuredToken(card.tokens) : undefined;
+          // Newer than the card while the safe is not read.
+          const notRead = unread.has(safe.address)
+            ? codeSeen[safe.address]
+            : undefined;
+          const contract = notRead ?? card;
 
           return (
             <div
@@ -565,7 +576,7 @@ export const Safes = () => {
                 )}
 
               {/* The same line as the safe's own page, before anyone funds it. */}
-              {card?.identity === 'other' && (
+              {contract?.identity === 'other' && (
                 <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171]'>
                   {IDENTITY_LINE.other}
                 </p>
@@ -575,13 +586,13 @@ export const Safes = () => {
                   {IDENTITY_LINE.unverified}
                 </p>
               )}
-              {card?.quorum !== null &&
-                card?.ownerAddress &&
-                card.ownerAddress !== safe.address && (
+              {(notRead || card?.quorum !== null) &&
+                contract?.ownerAddress &&
+                contract.ownerAddress !== safe.address && (
                   <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171] [overflow-wrap:anywhere]'>
                     This safe is not in its own hands. Its owner can replace the
                     contract&apos;s code alone, without the board:{' '}
-                    <span className='font-mono'>{card.ownerAddress}</span>
+                    <span className='font-mono'>{contract.ownerAddress}</span>
                   </p>
                 )}
 

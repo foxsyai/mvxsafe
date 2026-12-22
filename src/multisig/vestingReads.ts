@@ -2,7 +2,7 @@
 // batch or a cancel is proposed and again when its card is signed. Nothing
 // here signs or sends anything: views on the contract and GETs on the API.
 
-import { Address, SmartContractController } from '@multiversx/sdk-core';
+import { Address } from '@multiversx/sdk-core';
 import { readAccountFacts } from './accountFacts';
 import { readNetworkClock } from './clock';
 import { api, cached, chainId, networkName, networkProvider } from './network';
@@ -16,8 +16,9 @@ import {
   VestingFacts,
   VestingPin
 } from './vesting';
+import { ViewController } from './viewController';
 
-const controller = new SmartContractController({
+const controller = new ViewController({
   chainID: chainId,
   networkProvider,
   abi: mvxvestAbi

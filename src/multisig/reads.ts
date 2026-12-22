@@ -6,11 +6,7 @@
 // The SDK's own multisig ABI describes a newer build and CRASHES while decoding
 // a pending action on ours, which is how this was found (devnet, 6 Oct 2026).
 
-import {
-  Address,
-  SmartContractController,
-  U32Value
-} from '@multiversx/sdk-core';
+import { Address, U32Value } from '@multiversx/sdk-core';
 import { describeAction, toBigInt } from './describe';
 import { FailedPerform, readFailedPerform } from './failedPerform';
 import { PerformPlan } from './gas';
@@ -28,8 +24,9 @@ import {
 } from './legacyCalls';
 import { api, cached, chainId, isTransient, networkProvider } from './network';
 import type { VestingDetails } from './vestingCard';
+import { ViewController } from './viewController';
 
-const contracts = new SmartContractController({
+const contracts = new ViewController({
   chainID: chainId,
   networkProvider,
   abi: legacyAbi
@@ -404,6 +401,9 @@ export interface SafeCard {
   ownerAddress?: string;
 }
 
+/** What the API says of a contract whatever its views answer. */
+export type CodeSeen = Pick<SafeCard, 'identity' | 'ownerAddress'>;
+
 /**
  * Enough for one card of the list: what it holds, how many signatures it needs
  * out of how many members, what is waiting and how much has been proposed so
@@ -426,8 +426,16 @@ export const readCard = async (
       await cached(`quorum:${address}`, () => query<any>(address, 'getQuorum'))
     );
   } catch (error) {
-    // Refused is not "not a multisig": the list keeps the card it had.
-    if (isTransient(error)) throw error;
+    // Refused is not "not a multisig": the list keeps the card it had. What
+    // the API said of the contract goes along, since no view of its own should
+    // decide whether the red lines show (22 Dec 2026).
+    if (isTransient(error)) {
+      const seen: CodeSeen = {
+        identity: identityOf(info.codeHash),
+        ownerAddress: info.ownerAddress
+      };
+      throw Object.assign(error as Error, { seen });
+    }
     quorum = null;
   }
 

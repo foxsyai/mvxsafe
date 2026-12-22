@@ -41,18 +41,14 @@ export const explorerUrl =
     ? 'https://explorer.multiversx.com'
     : `https://${networkName}-explorer.multiversx.com`;
 
-// What the node says when a contract, or a view run on it, refused: a closed
-// list of its own (vm-common-go, ReturnCode). Not on it: "contract not found",
-// which a node a few seconds behind also says of a safe just created, and the
-// gateway's own codes.
+// The node's codes (vm-common-go, ReturnCode) for a view the contract refused
+// or has not got. Its other codes and the gateway's own are judged by their
+// words as before: "contract not found", for one, is also what a node a few
+// seconds behind says of a safe just created.
 const CONTRACT_ANSWERS = new Set([
   'function not found',
   'wrong signature for function',
   'user error',
-  'out of gas',
-  'out of funds',
-  'call stack overflow',
-  'contract invalid',
   'execution failed'
 ]);
 
@@ -87,11 +83,14 @@ class ViewProvider extends ApiNetworkProvider {
   }
 }
 
-/** The node's code when the contract itself refused, '' for any other failure. */
-const refusalCode = (error: unknown): string => {
-  const code = (error as any)?.returnCode;
-  return CONTRACT_ANSWERS.has(code) ? code : '';
-};
+/**
+ * True when the contract itself answered: a refusal with the node's code, or
+ * an answer that does not decode (viewController.ts). Its words are its own
+ * and say nothing of the network.
+ */
+const contractAnswered = (error: unknown): boolean =>
+  (error as any)?.answered === true ||
+  CONTRACT_ANSWERS.has((error as any)?.returnCode);
 
 export const networkProvider = new ViewProvider(apiUrl, {
   clientName: 'mvxsafe.io',
@@ -220,8 +219,8 @@ const worthRetrying = (error: any) => {
   if (error instanceof ApiError) return error.retryable;
   // The contract answered: asking again brings the same. Only a run cut short
   // is the node's doing, and its words are the node's too.
-  const code = refusalCode(error);
-  if (code && code !== 'execution failed') return false;
+  if (contractAnswered(error) && error.returnCode !== 'execution failed')
+    return false;
   const text = String(error?.message ?? error ?? '');
   return /\b(429|502|503|504)\b|Too Many Requests|timeout|timed out|Network|Failed to fetch/i.test(
     text
@@ -235,13 +234,13 @@ const worthRetrying = (error: any) => {
  * multisig" (7 Oct 2026, when one answer took 18 seconds).
  */
 export const isTransient = (error: unknown) =>
-  !refusalCode(error) &&
+  !contractAnswered(error) &&
   !/function not found|invalid function|execution failed|user error|wrong number of arguments/i.test(
     String((error as any)?.message ?? error ?? '')
   );
 
 const isRateLimit = (error: any) =>
-  !refusalCode(error) &&
+  !contractAnswered(error) &&
   ((error instanceof ApiError && error.status === 429) ||
     /\b429\b|Too Many Requests|1015/i.test(
       String(error?.message ?? error ?? '')
