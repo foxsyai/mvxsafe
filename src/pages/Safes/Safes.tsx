@@ -601,7 +601,8 @@ export const Safes = () => {
                   {IDENTITY_LINE.other}
                 </p>
               )}
-              {card?.identity === 'unverified' && card.quorum !== null && (
+              {/* What the API said since, not the kept card (PR #57 review). */}
+              {contract?.identity === 'unverified' && card?.quorum != null && (
                 <p className='mt-3 rounded-lg border border-[#FBBF24]/30 bg-[#FBBF24]/5 p-2 text-xs text-[#FBBF24]'>
                   {IDENTITY_LINE.unverified}
                 </p>
