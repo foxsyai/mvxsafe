@@ -443,11 +443,21 @@ export const Safes = () => {
         {safes.map((safe) => {
           const card = cards[safe.address];
           const primary = card ? featuredToken(card.tokens) : undefined;
-          // Newer than the card while the safe is not read.
+          // Newer than the card while the safe is not read, but only where the
+          // API said something: a code hash or owner it left out keeps what
+          // the card showed (review of PR #57, 22 Dec 2026).
           const notRead = unread.has(safe.address)
             ? codeSeen[safe.address]
             : undefined;
-          const contract = notRead ?? card;
+          const contract: Partial<CodeSeen> | undefined = notRead
+            ? {
+                identity:
+                  notRead.identity === 'unverified' && card
+                    ? card.identity
+                    : notRead.identity,
+                ownerAddress: notRead.ownerAddress || card?.ownerAddress
+              }
+            : card;
 
           return (
             <div
