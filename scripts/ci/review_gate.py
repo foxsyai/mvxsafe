@@ -243,9 +243,9 @@ def alternatives(raw, what):
 
 
 def check_grep_glob(raw):
-    """alternatives(), and no alternative made of * and ** alone. Claude Code (2.1.296) gives ripgrep
-    its own `!.git` first and the glob asked for after it, and the last glob that matches wins: such
-    a glob brings .git back, and only the Read(./.git/**) deny is left to keep the token in
+    """alternatives() plus no alternative made of * and ** alone. Claude Code (2.1.296) gives ripgrep
+    its own `!.git` first and the glob asked for after it; in ripgrep the last glob that matches wins.
+    Such a glob brings .git back and leaves only the Read(./.git/**) deny to keep the token in
     .git/config out of the results. Without a glob the search is the same and `!.git` stands
     (X-266edf72f8, audit of 21 Dec 2026)."""
     for alt in alternatives(raw, "the Grep glob"):

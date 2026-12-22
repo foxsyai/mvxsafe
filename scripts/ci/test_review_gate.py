@@ -205,9 +205,9 @@ class Gate(unittest.TestCase):
             self.allowed("Glob", pattern=glob)
 
     def test_a_grep_glob_that_matches_everything_is_refused(self):
-        # Claude Code 2.1.296 passes `!.git` to ripgrep before the glob asked for, and the last glob
-        # that matches wins: one made of * and ** alone brings .git back, and only the
-        # Read(./.git/**) deny is left (X-266edf72f8, audit of 21 Dec 2026).
+        # Claude Code 2.1.296 passes `!.git` to ripgrep before the glob asked for; the last glob that
+        # matches wins. One made of * and ** alone brings .git back and leaves only the
+        # Read(./.git/**) deny (X-266edf72f8, audit of 21 Dec 2026).
         for glob in ("*", "**", "**/*", "**/**", "/**", "*/", "*/*", "*.rs,*", "*.rs **", "{*,src/*.rs}", "{**/,}*"):
             code, err = self.call("Grep", pattern="token", glob=glob)
             self.assertEqual(code, 2, f"Grep glob {glob!r} was let through (exit {code})")
