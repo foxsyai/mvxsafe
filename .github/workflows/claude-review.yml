@@ -421,11 +421,11 @@ jobs:
 
       # Who reviews next (owner, 2026-11-23, as in foxleague-agent): when a run reached no model (Fable's weekly limit
       # used up, no credit left, a token expired or revoked), the main token with Claude Opus 5.5 at extra-high effort,
-      # then the backup token with Fable, last the backup token with Opus. Only a run's own record that proves it
-      # reached no model starts the next one: a run that reached the model is never followed by another, so no comment
-      # is posted or billed twice. Claude Code's --fallback-model cannot do this: billing and rate limit errors never
-      # trigger its switch. The same check runs after each run but the last; NEXT names the token of the run it may
-      # start.
+      # then the backup token with Fable, last the backup token with Opus. Only a run's own record that proves its
+      # model wrote nothing starts the next one: a run whose model wrote something is never followed by another, so no
+      # comment is posted or billed twice. Claude Code's --fallback-model cannot do this: billing and rate limit errors
+      # never trigger its switch. The same check runs after each run but the last; NEXT names the token of the run it
+      # may start.
       - name: Did the review reach the model
         id: started
         if: ${{ steps.review.outcome == 'failure' }}
@@ -439,13 +439,22 @@ jobs:
             echo "the review recorded a verdict: no further run"
           elif [[ "$NEXT" == "backup" && "$HAS_BACKUP" != "true" ]]; then
             echo "no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret: no further run"
-          elif used=$(jq -rs '[.[] | if type == "array" then .[] else . end
-                               | select(type == "object" and .type == "result")] | last
-                             | if . == null then "unknown"
-                               elif .is_error == true and (.total_cost_usd // 0) == 0
-                                    and ((.modelUsage // {}) | length) == 0 then "none"
+          # A failed run reached its model only if that model wrote something: the model the record's
+          # init message names. Claude Code also asks Haiku for a side task before the first turn, so a
+          # cost or a model in the usage proves nothing; a model that wrote nothing posted nothing. A
+          # record without an init message is judged as before (22 Dec 2026, a used-up Fable limit).
+          elif used=$(jq -rs '[.[] | if type == "array" then .[] else . end | select(type == "object")] as $all
+                             | ($all | map(select(.type == "result")) | last) as $result
+                             | ($all | map(select(.type == "system" and .subtype == "init") | .model)
+                                | map(select(type == "string")) | last) as $model
+                             | if $result == null then "unknown"
+                               elif $result.is_error != true then "some"
+                               elif $model == null then
+                                 if ($result.total_cost_usd // 0) == 0
+                                    and (($result.modelUsage // {}) | length) == 0 then "none" else "some" end
+                               elif ((($result.modelUsage // {})[$model] // {}).outputTokens // 0) == 0 then "none"
                                else "some" end' "$record" 2>/dev/null) && [[ "$used" == "none" ]]; then
-            echo "::warning::This run of the review reached no model (its weekly limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $NEXT token."
+            echo "::warning::This run of the review got no answer from its model (its limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $NEXT token."
             # The next run writes its own record: the check after it must read that one, never this one.
             rm -f "$record"
             retry=true
