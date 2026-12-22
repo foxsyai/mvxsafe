@@ -15,10 +15,11 @@
 # description of mvxsafe and its priorities differ.
 #
 # Brought in line with foxleague-agent again on 6 Dec 2026 (Sebastian: "use the same reviewer model"):
-#   - the model and the effort: Claude Fable 5.2 at high effort (the owner's choice of 2026-11-10) and, when that run
-#     reaches no model (Fable's weekly limit used up, no credit left), Claude Opus 5.5 at extra-high effort on the
-#     same token (the owner's choice of 2026-11-23); then the backup token, Fable first and Opus after it. The job
-#     summary and the status name the model and the token that gave the verdict;
+#   - the model and the effort: Claude Fable 5.2 at high effort (the owner's choice of 2026-11-10) and, when Fable
+#     reaches no model (its weekly limit used up, no credit left), Claude Opus 5.5 at extra-high effort (the owner's
+#     choice of 2026-11-23). Since 22 Dec 2026 Fable runs on both tokens before Opus (the owner's choice): Fable on
+#     the main token, Fable on the backup token, Opus on the main token, Opus on the backup token. The job summary
+#     and the status name the model and the token that gave the verdict;
 #   - what Bun and npm would load from the root of the checkout (bunfig.toml, .npmrc, .env and the like) is removed
 #     before the review (foxleague-agent's REV-2);
 #   - every file of the change is diffed as text but known binary kinds (foxleague-agent's INSTALL-21).
@@ -419,25 +420,32 @@ jobs:
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(${{ runner.temp }}/review-verdict.sh:*),Read(./**),Grep,Glob"
             --disallowedTools "Read(./.git/**)"
 
-      # Who reviews next (owner, 2026-11-23, as in foxleague-agent): when a run reached no model (Fable's weekly limit
-      # used up, no credit left, a token expired or revoked), the main token with Claude Opus 5.5 at extra-high effort,
-      # then the backup token with Fable, last the backup token with Opus. Only a run's own record that proves its
-      # model wrote nothing starts the next one: a run whose model wrote something is never followed by another, so no
-      # comment is posted or billed twice. Claude Code's --fallback-model cannot do this: billing and rate limit errors
-      # never trigger its switch. The same check runs after each run but the last; NEXT names the token of the run it
-      # may start.
+      # Who reviews next (owner, 2026-12-22: Fable on both tokens before Opus): when a run reached no model (a weekly
+      # limit used up, no credit left, a token expired or revoked), Fable on the backup token, then the main token with
+      # Claude Opus 5.5 at extra-high effort, last the backup token with Opus. Without a backup token, Opus on the main
+      # token follows Fable on the main token. Only a run's own record that proves its model wrote nothing starts the
+      # next one: a run whose model wrote something is never followed by another, so no comment is posted or billed
+      # twice. Claude Code's --fallback-model cannot do this: billing and rate limit errors never trigger its switch.
+      # The same check runs after each run but the last. NEXT names the token of the run it may start; IF_NO_BACKUP
+      # names the token to use instead when NEXT is the backup token and none is set; the output next names the token
+      # of the run it starts (empty when none starts).
       - name: Did the review reach the model
         id: started
         if: ${{ steps.review.outcome == 'failure' }}
         env:
-          NEXT: main
+          NEXT: backup
+          IF_NO_BACKUP: main
           HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
         run: &reached_model |
-          retry=false
+          next=""
           record="$RUNNER_TEMP/claude-execution-output.json"
+          token="$NEXT"
+          if [[ "$token" == "backup" && "$HAS_BACKUP" != "true" ]]; then
+            token="${IF_NO_BACKUP:-}"
+          fi
           if [[ -s "$RUNNER_TEMP/claude-review-verdict" ]]; then
             echo "the review recorded a verdict: no further run"
-          elif [[ "$NEXT" == "backup" && "$HAS_BACKUP" != "true" ]]; then
+          elif [[ -z "$token" ]]; then
             echo "no CLAUDE_CODE_OAUTH_TOKEN_BACKUP secret: no further run"
           # A failed run reached its model only if that model wrote something: the model the record's
           # init message names. Claude Code also asks Haiku for a side task before the first turn, so a
@@ -454,18 +462,38 @@ jobs:
                                     and (($result.modelUsage // {}) | length) == 0 then "none" else "some" end
                                elif ((($result.modelUsage // {})[$model] // {}).outputTokens // 0) == 0 then "none"
                                else "some" end' "$record" 2>/dev/null) && [[ "$used" == "none" ]]; then
-            echo "::warning::This run of the review got no answer from its model (its limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $NEXT token."
+            echo "::warning::This run of the review got no answer from its model (its limit used up, no credit left or its token expired or revoked), so the next run reviews this PR on the $token token."
             # The next run writes its own record: the check after it must read that one, never this one.
             rm -f "$record"
-            retry=true
+            next="$token"
           else
             echo "the review reached the model or left no readable record: no further run, so no comment is posted twice"
           fi
-          echo "retry=$retry" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Claude Code review on the backup token
+        id: review_backup
+        if: ${{ steps.started.outputs.next == 'backup' }}
+        continue-on-error: true
+        uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1.0.248
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}
+          prompt: *review_prompt
+          claude_args: *review_args
+
+      - name: Did the backup review reach the model
+        id: started_backup
+        if: ${{ steps.review_backup.outcome == 'failure' }}
+        env:
+          NEXT: main
+          HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
+        run: *reached_model
 
       - name: Claude Code review with Opus
         id: review_opus
-        if: ${{ steps.started.outputs.retry == 'true' }}
+        if: ${{ steps.started.outputs.next == 'main' || steps.started_backup.outputs.next == 'main' }}
         continue-on-error: true
         uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1.0.248
         with:
@@ -474,8 +502,9 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}
           prompt: *review_prompt
-          # The owner's choice of 2026-11-23: Claude Opus 5.5 at extra-high effort when Fable reached no model. The
-          # rest is the first run's (src/tests/reviewWorkflow.test.ts: only the model and the effort differ).
+          # The owner's choice of 2026-11-23: Claude Opus 5.5 at extra-high effort when Fable reached no model (on both
+          # tokens since 2026-12-22). The rest is the first run's (src/tests/reviewWorkflow.test.ts: only the model and
+          # the effort differ).
           claude_args: &opus_args |
             --model claude-opus-5-5
             --effort xhigh
@@ -492,29 +521,9 @@ jobs:
           HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
         run: *reached_model
 
-      - name: Claude Code review on the backup token
-        id: review_backup
-        if: ${{ steps.started_opus.outputs.retry == 'true' }}
-        continue-on-error: true
-        uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1.0.248
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          path_to_claude_code_executable: ${{ env.CLAUDE_CLI }}
-          prompt: *review_prompt
-          claude_args: *review_args
-
-      - name: Did the backup review reach the model
-        id: started_backup
-        if: ${{ steps.review_backup.outcome == 'failure' }}
-        env:
-          NEXT: backup
-          HAS_BACKUP: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_BACKUP != '' }}
-        run: *reached_model
-
       - name: Claude Code review on the backup token with Opus
         id: review_backup_opus
-        if: ${{ steps.started_backup.outputs.retry == 'true' }}
+        if: ${{ steps.started_opus.outputs.next == 'backup' }}
         continue-on-error: true
         uses: anthropics/claude-code-action@1d6de8cb0c237e7c15e9e1bdf973826ebae490cc # v1.0.248
         with:
@@ -537,16 +546,16 @@ jobs:
         if: ${{ always() }}
         env:
           RUN_MAIN_FABLE: ${{ steps.review.outcome }}
-          RUN_MAIN_OPUS: ${{ steps.review_opus.outcome }}
           RUN_BACKUP_FABLE: ${{ steps.review_backup.outcome }}
+          RUN_MAIN_OPUS: ${{ steps.review_opus.outcome }}
           RUN_BACKUP_OPUS: ${{ steps.review_backup_opus.outcome }}
         run: |
           # The last run that started gave the verdict (or left none): the summary and the status name it.
           ran() { [[ -n "$1" && "$1" != "skipped" ]]; }
           by=""
           if ran "$RUN_MAIN_FABLE"; then by="Fable 5.2 high on the main token"; fi
-          if ran "$RUN_MAIN_OPUS"; then by="Opus 5.5 xhigh on the main token"; fi
           if ran "$RUN_BACKUP_FABLE"; then by="Fable 5.2 high on the backup token"; fi
+          if ran "$RUN_MAIN_OPUS"; then by="Opus 5.5 xhigh on the main token"; fi
           if ran "$RUN_BACKUP_OPUS"; then by="Opus 5.5 xhigh on the backup token"; fi
           echo "by=$by" >> "$GITHUB_OUTPUT"
           f="$RUNNER_TEMP/claude-review-verdict"
