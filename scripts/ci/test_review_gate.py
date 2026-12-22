@@ -197,12 +197,24 @@ class Gate(unittest.TestCase):
                      "*.rs\ufeff.git/config", "src/*.rs\u00a0.git/*", "*.md\u200b.git/config"):
             self.refused("Grep", pattern="token", glob=glob)
             self.refused("Glob", pattern=glob)
-        # A bare * or ** also matches .git, but that is recursion: Claude Code's own excludes and the
-        # Read(./.git/**) deny keep .git out of it (checked live on 2.1.283); refusing it would
-        # refuse **/*.rs.
-        for glob in ("*", "**/*", "**/config", ".github/**", "**/.gitignore", "*.md", "app/[id]/*.tsx", "src/[ab]*.rs"):
+        # A bare * or ** beside a named segment is recursion; refusing it would refuse **/*.rs.
+        for glob in ("**/config", ".github/**", "**/.gitignore", "*.md", "app/[id]/*.tsx", "src/[ab]*.rs"):
             self.allowed("Grep", pattern="token", glob=glob)
             self.allowed("Glob", pattern=glob)
+        for glob in ("*", "**/*"):
+            self.allowed("Glob", pattern=glob)
+
+    def test_a_grep_glob_that_matches_everything_is_refused(self):
+        # Claude Code 2.1.296 passes `!.git` to ripgrep before the glob asked for, and the last glob
+        # that matches wins: one made of * and ** alone brings .git back, and only the
+        # Read(./.git/**) deny is left (X-266edf72f8, audit of 21 Dec 2026).
+        for glob in ("*", "**", "**/*", "**/**", "/**", "*/", "*/*", "*.rs,*", "*.rs **", "{*,src/*.rs}", "{**/,}*"):
+            code, err = self.call("Grep", pattern="token", glob=glob)
+            self.assertEqual(code, 2, f"Grep glob {glob!r} was let through (exit {code})")
+            self.assertIn("leave glob out", err)
+        # Without a glob the search is the same and `!.git` stands.
+        self.allowed("Grep", pattern="token")
+        self.allowed("Grep", pattern="token", path="src", glob="**/*.rs")
 
     # ---- refused: symlinks the PR commits ----------------------------------------------------------
 
