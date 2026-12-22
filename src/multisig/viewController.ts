@@ -7,7 +7,7 @@ import {
 /**
  * The SDK's controller, for reading views. An answer that arrived and cannot
  * be decoded fails with `answered`: it is what the contract said, not the
- * network failing, and the SDK's error quotes bytes the contract chose, so
+ * network failing. The SDK's error quotes bytes the contract chose, so
  * network.ts must not judge it by its words (22 Dec 2026).
  */
 export class ViewController extends SmartContractController {

@@ -275,7 +275,7 @@ export const readBalances = async (address: string, withNfts = true) => {
         decimals: token.decimals ?? 18,
         amount: toNumber(token.balance, token.decimals ?? 18),
         // A price nobody could sell at is not a value: anyone can send a safe
-        // such a token, and it led the card and swelled the total. The API
+        // such a token; it led the card and swelled the total. The API
         // marks it (22 Dec 2026).
         valueUsd:
           typeof token.valueUsd === 'number' && token.isLowLiquidity !== true

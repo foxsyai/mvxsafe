@@ -218,7 +218,7 @@ class ApiError extends Error {
 const worthRetrying = (error: any) => {
   if (error instanceof ApiError) return error.retryable;
   // The contract answered: asking again brings the same. Only a run cut short
-  // is the node's doing, and its words are the node's too.
+  // is the node's doing; its words are the node's too.
   if (contractAnswered(error) && error.returnCode !== 'execution failed')
     return false;
   const text = String(error?.message ?? error ?? '');

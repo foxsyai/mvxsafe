@@ -3,13 +3,13 @@
  * 22 Dec 2026).
  *
  * The API gives a token's value even when its pools hold almost nothing next
- * to its market cap, and says so with isLowLiquidity. mvxsafe dropped the
+ * to its market cap; it says so with isLowLiquidity. mvxsafe dropped the
  * mark: anyone could send a safe such a token and it led the safe's card and
  * tile and swelled the total. Read live that day: one holding of ONE-f9954f at
  * 93,125 dollars, with 145 dollars in its pools.
  *
- * Expected: the token is listed with its amount, its value is not counted and
- * does not make it lead, and the page says why no value is shown.
+ * Expected: the token is listed with its amount; its value is not counted and
+ * does not make it lead; the page says why no value is shown.
  */
 jest.mock('multisig/network', () => {
   const { networkMock } = require('../../display/fixtures');

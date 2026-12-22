@@ -12,11 +12,11 @@
  *    the red line on its unknown code;
  *  - write 429 in them: the one queue every read shares was paused, again at
  *    each attempt;
- *  - answer with bytes that do not decode, and have the same two effects: the
+ *  - answer with bytes that do not decode: the same two effects, since the
  *    SDK's error quotes those bytes (review of the first fix).
  *
  * Expected: a refusal that carries the node's code is the contract's answer,
- * whatever it says, and so is an answer that cannot be decoded. The shipped network.ts and the real SDK run here; only the
+ * whatever it says; so is an answer that cannot be decoded. The shipped network.ts and the real SDK run here; only the
  * HTTP call under them is replaced, with bodies as the API sent them live.
  */
 type Http = { status: number; data: unknown } | { drop: string };
