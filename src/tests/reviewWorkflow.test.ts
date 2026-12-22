@@ -155,13 +155,14 @@ const REACHED = {
 const check = (opts: {
   next: 'main' | 'backup';
   backup: boolean;
-  record?: object;
+  record?: object | object[];
   verdict?: string;
 }) =>
   withFolder((temp) => {
     const record = join(temp, 'claude-execution-output.json');
     if (opts.record) {
-      writeFileSync(record, JSON.stringify([opts.record]));
+      const messages = Array.isArray(opts.record) ? opts.record : [opts.record];
+      writeFileSync(record, JSON.stringify(messages));
     }
     if (opts.verdict) {
       writeFileSync(join(temp, 'claude-review-verdict'), opts.verdict);
@@ -212,6 +213,89 @@ describe('the check between two runs', () => {
       }).retry
     ).toBe('retry=false');
     expect(check({ next: 'main', backup: true }).retry).toBe('retry=false');
+  });
+});
+
+// A failed run whose own model never answered (22 Dec 2026, a used-up Fable
+// limit on the main token). Claude Code asks Haiku for a side task before the
+// first turn, so the run has a cost and a model in its usage although the
+// review model wrote nothing; no fallback ran. The record's init message names
+// the run's own model.
+const INIT_FABLE = {
+  type: 'system',
+  subtype: 'init',
+  model: 'claude-fable-5-2'
+};
+const INIT_OPUS = { type: 'system', subtype: 'init', model: 'claude-opus-5-5' };
+const ONLY_HAIKU = {
+  type: 'result',
+  is_error: true,
+  total_cost_usd: 0.0003352,
+  modelUsage: {
+    'claude-haiku-5-5': {
+      inputTokens: 210,
+      outputTokens: 12,
+      costUSD: 0.0003352
+    }
+  }
+};
+const FABLE_SILENT = {
+  type: 'result',
+  is_error: true,
+  total_cost_usd: 0.0387709,
+  modelUsage: {
+    'claude-haiku-5-5': {
+      inputTokens: 30000,
+      outputTokens: 400,
+      costUSD: 0.0387709
+    },
+    'claude-fable-5-2': { inputTokens: 0, outputTokens: 0, costUSD: 0 }
+  }
+};
+const FABLE_WROTE = {
+  type: 'result',
+  is_error: true,
+  total_cost_usd: 1.19,
+  modelUsage: {
+    'claude-haiku-5-5': { inputTokens: 210, outputTokens: 12, costUSD: 0.0003 },
+    'claude-fable-5-2': {
+      inputTokens: 90000,
+      outputTokens: 2500,
+      costUSD: 1.19
+    }
+  }
+};
+
+describe('a run whose own model never answered', () => {
+  it('starts the next run when only Haiku answered', () => {
+    const got = check({
+      next: 'main',
+      backup: true,
+      record: [INIT_FABLE, ONLY_HAIKU]
+    });
+    expect(got.retry).toBe('retry=true');
+    expect(got.recordKept).toBe(false);
+  });
+
+  it('starts the next run when Fable is in the usage but wrote nothing', () => {
+    expect(
+      check({ next: 'main', backup: true, record: [INIT_FABLE, FABLE_SILENT] })
+        .retry
+    ).toBe('retry=true');
+  });
+
+  it('judges the Opus run by what Opus wrote', () => {
+    expect(
+      check({ next: 'backup', backup: true, record: [INIT_OPUS, ONLY_HAIKU] })
+        .retry
+    ).toBe('retry=true');
+  });
+
+  it("never starts another run once the run's own model wrote something", () => {
+    expect(
+      check({ next: 'main', backup: true, record: [INIT_FABLE, FABLE_WROTE] })
+        .retry
+    ).toBe('retry=false');
   });
 });
 
