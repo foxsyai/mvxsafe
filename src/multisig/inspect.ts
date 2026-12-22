@@ -495,6 +495,12 @@ export const trialAsSafe = async (
         to,
         egld,
         data
+      }).catch((error) => {
+        // Refused in the called contract's words: an answer, which the queue
+        // must not read as the network's (22 Dec 2026).
+        if (error instanceof GasError && error.refused)
+          Object.assign(error, { answered: true });
+        throw error;
       });
       // No answer is not an answer to keep: it held the default on the card
       // for two minutes after the API was back (audit TXB-01, 1 Nov 2026).

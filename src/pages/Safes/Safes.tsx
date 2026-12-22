@@ -7,9 +7,11 @@ import { KnownSafe } from 'config/safes';
 import { useGetAccount, useGetIsLoggedIn } from 'lib';
 import { clearCache, forget } from 'multisig/network';
 import {
+  CodeSeen,
   featuredToken,
   formatUsd,
   IDENTITY_LINE,
+  LOW_LIQUIDITY,
   readCard,
   readUserRole,
   SafeCard,
@@ -78,7 +80,8 @@ const cachedBalances = (card: any): SafeCard | null => {
         balance: typeof token.balance === 'string' ? token.balance : '0',
         decimals: finite(token.decimals) ? token.decimals : 0,
         amount: token.amount,
-        ...(finite(token.valueUsd) ? { valueUsd: token.valueUsd } : {})
+        ...(finite(token.valueUsd) ? { valueUsd: token.valueUsd } : {}),
+        ...(token.lowLiquidity === true ? { lowLiquidity: true } : {})
       }))
   };
 };
@@ -120,6 +123,8 @@ export const Safes = () => {
   const [roles, setRoles] = useState<Record<string, Role>>({});
   // Safes whose last read was refused; they are being asked again.
   const [unread, setUnread] = useState<Set<string>>(new Set());
+  // What the API said of the contracts whose last read was refused.
+  const [codeSeen, setCodeSeen] = useState<Record<string, CodeSeen>>({});
 
   const listAlive = useRef(true);
   useEffect(() => {
@@ -170,6 +175,12 @@ export const Safes = () => {
           }
           return next;
         });
+        setCodeSeen((current) => {
+          if (!current[safe.address]) return current;
+          const next = { ...current };
+          delete next[safe.address];
+          return next;
+        });
         setUnread((current) => {
           if (!current.has(safe.address)) return current;
           const next = new Set(current);
@@ -177,8 +188,11 @@ export const Safes = () => {
           return next;
         });
         return true;
-      } catch {
+      } catch (failure) {
         // Refused or lost: marked, and asked again by itself (see retryLater).
+        const seen = (failure as { seen?: CodeSeen } | undefined)?.seen;
+        if (seen)
+          setCodeSeen((current) => ({ ...current, [safe.address]: seen }));
         setUnread((current) => new Set(current).add(safe.address));
         return false;
       }
@@ -429,6 +443,21 @@ export const Safes = () => {
         {safes.map((safe) => {
           const card = cards[safe.address];
           const primary = card ? featuredToken(card.tokens) : undefined;
+          // Newer than the card while the safe is not read, but only where the
+          // API said something: a code hash or owner it left out keeps what
+          // the card showed (review of PR #57, 22 Dec 2026).
+          const notRead = unread.has(safe.address)
+            ? codeSeen[safe.address]
+            : undefined;
+          const contract: Partial<CodeSeen> | undefined = notRead
+            ? {
+                identity:
+                  notRead.identity === 'unverified' && card
+                    ? card.identity
+                    : notRead.identity,
+                ownerAddress: notRead.ownerAddress || card?.ownerAddress
+              }
+            : card;
 
           return (
             <div
@@ -519,7 +548,9 @@ export const Safes = () => {
                         <span className='ml-1.5 text-xs text-[#6B7280]'>
                           {primary.valueUsd
                             ? formatUsd(primary.valueUsd)
-                            : 'no price known'}
+                            : primary.lowLiquidity
+                              ? LOW_LIQUIDITY
+                              : 'no price known'}
                         </span>
                       </dd>
                     </>
@@ -565,23 +596,24 @@ export const Safes = () => {
                 )}
 
               {/* The same line as the safe's own page, before anyone funds it. */}
-              {card?.identity === 'other' && (
+              {contract?.identity === 'other' && (
                 <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171]'>
                   {IDENTITY_LINE.other}
                 </p>
               )}
-              {card?.identity === 'unverified' && card.quorum !== null && (
+              {/* What the API said since, not the kept card (PR #57 review). */}
+              {contract?.identity === 'unverified' && card?.quorum != null && (
                 <p className='mt-3 rounded-lg border border-[#FBBF24]/30 bg-[#FBBF24]/5 p-2 text-xs text-[#FBBF24]'>
                   {IDENTITY_LINE.unverified}
                 </p>
               )}
-              {card?.quorum !== null &&
-                card?.ownerAddress &&
-                card.ownerAddress !== safe.address && (
+              {(notRead || card?.quorum !== null) &&
+                contract?.ownerAddress &&
+                contract.ownerAddress !== safe.address && (
                   <p className='mt-3 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-2 text-xs text-[#F87171] [overflow-wrap:anywhere]'>
                     This safe is not in its own hands. Its owner can replace the
                     contract&apos;s code alone, without the board:{' '}
-                    <span className='font-mono'>{card.ownerAddress}</span>
+                    <span className='font-mono'>{contract.ownerAddress}</span>
                   </p>
                 )}
 

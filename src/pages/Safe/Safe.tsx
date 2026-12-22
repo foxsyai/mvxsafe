@@ -43,6 +43,7 @@ import {
   HistoryEntry,
   IDENTITY_LINE,
   identityOf,
+  LOW_LIQUIDITY,
   PENDING_PAGE,
   PendingAction,
   PendingCoverage,
@@ -1668,6 +1669,10 @@ const SafeView = ({ address }: { address: string }) => {
                   {token.valueUsd ? (
                     <span className='ml-2 text-xs text-[#6B7280]'>
                       {formatUsd(token.valueUsd)}
+                    </span>
+                  ) : token.lowLiquidity ? (
+                    <span className='ml-2 text-xs text-[#6B7280]'>
+                      {LOW_LIQUIDITY}
                     </span>
                   ) : null}
                 </span>

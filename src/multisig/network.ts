@@ -41,7 +41,58 @@ export const explorerUrl =
     ? 'https://explorer.multiversx.com'
     : `https://${networkName}-explorer.multiversx.com`;
 
-export const networkProvider = new ApiNetworkProvider(apiUrl, {
+// The node's codes (vm-common-go, ReturnCode) for a view the contract refused
+// or has not got. Its other codes and the gateway's own are judged by their
+// words as before: "contract not found", for one, is also what a node a few
+// seconds behind says of a safe just created.
+const CONTRACT_ANSWERS = new Set([
+  'function not found',
+  'wrong signature for function',
+  'user error',
+  'execution failed'
+]);
+
+/**
+ * The API provider, whose refused views keep the node's code as `returnCode`.
+ * The API answers them with HTTP 400 and { code, message }; the SDK passes on
+ * the message alone, which the contract writes, so what the refusal meant was
+ * guessed from words a hostile contract chooses (22 Dec 2026).
+ */
+class ViewProvider extends ApiNetworkProvider {
+  async queryContract(
+    query: Parameters<ApiNetworkProvider['queryContract']>[0]
+  ) {
+    let code: unknown;
+    // This query's own view of the provider: several run side by side.
+    const asked: ViewProvider = Object.create(this);
+    asked.doPostGeneric = async (resourceUrl, payload) => {
+      try {
+        return await super.doPostGeneric(resourceUrl, payload);
+      } catch (error) {
+        code = (error as any)?.inner?.response?.data?.code;
+        throw error;
+      }
+    };
+    try {
+      return await super.queryContract.call(asked, query);
+    } catch (error) {
+      if (CONTRACT_ANSWERS.has(code as string))
+        Object.assign(error as Error, { returnCode: code });
+      throw error;
+    }
+  }
+}
+
+/**
+ * True when the contract itself answered: a refusal with the node's code, an
+ * answer that does not decode (viewController.ts) or a call refused in its
+ * trial (trialAsSafe). Its words are its own and say nothing of the network.
+ */
+const contractAnswered = (error: unknown): boolean =>
+  (error as any)?.answered === true ||
+  CONTRACT_ANSWERS.has((error as any)?.returnCode);
+
+export const networkProvider = new ViewProvider(apiUrl, {
   clientName: 'mvxsafe.io',
   timeout: 15000
 });
@@ -161,10 +212,15 @@ class ApiError extends Error {
  * read decides on its HTTP status: the old text search also matched "502"
  * inside an address in the request path, and missed Chrome's "Failed to
  * fetch" (web audit WEB-10, 7 Oct 2026). Contract queries come back from the
- * SDK as text, so for those the numbers are matched as whole words only.
+ * SDK as text, so for those the numbers are matched as whole words only, and
+ * never in the words of a contract that refused (22 Dec 2026).
  */
 const worthRetrying = (error: any) => {
   if (error instanceof ApiError) return error.retryable;
+  // The contract answered: asking again brings the same. Only a run cut short
+  // is the node's doing; its words are the node's too.
+  if (contractAnswered(error) && error.returnCode !== 'execution failed')
+    return false;
   const text = String(error?.message ?? error ?? '');
   return /\b(429|502|503|504)\b|Too Many Requests|timeout|timed out|Network|Failed to fetch/i.test(
     text
@@ -178,13 +234,17 @@ const worthRetrying = (error: any) => {
  * multisig" (7 Oct 2026, when one answer took 18 seconds).
  */
 export const isTransient = (error: unknown) =>
+  !contractAnswered(error) &&
   !/function not found|invalid function|execution failed|user error|wrong number of arguments/i.test(
     String((error as any)?.message ?? error ?? '')
   );
 
 const isRateLimit = (error: any) =>
-  (error instanceof ApiError && error.status === 429) ||
-  /\b429\b|Too Many Requests|1015/i.test(String(error?.message ?? error ?? ''));
+  !contractAnswered(error) &&
+  ((error instanceof ApiError && error.status === 429) ||
+    /\b429\b|Too Many Requests|1015/i.test(
+      String(error?.message ?? error ?? '')
+    ));
 
 // When the API says "too many", the whole queue waits, instead of every
 // request retrying on its own and keeping the limit tripped (7 Oct 2026).

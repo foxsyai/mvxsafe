@@ -6,11 +6,7 @@
 // The SDK's own multisig ABI describes a newer build and CRASHES while decoding
 // a pending action on ours, which is how this was found (devnet, 6 Oct 2026).
 
-import {
-  Address,
-  SmartContractController,
-  U32Value
-} from '@multiversx/sdk-core';
+import { Address, U32Value } from '@multiversx/sdk-core';
 import { describeAction, toBigInt } from './describe';
 import { FailedPerform, readFailedPerform } from './failedPerform';
 import { PerformPlan } from './gas';
@@ -28,8 +24,9 @@ import {
 } from './legacyCalls';
 import { api, cached, chainId, isTransient, networkProvider } from './network';
 import type { VestingDetails } from './vestingCard';
+import { ViewController } from './viewController';
 
-const contracts = new SmartContractController({
+const contracts = new ViewController({
   chainID: chainId,
   networkProvider,
   abi: legacyAbi
@@ -58,6 +55,11 @@ export interface TokenBalance {
   amount: number;
   /** What the API says it is worth, when the token has a market price. */
   valueUsd?: number;
+  /**
+   * The API has a price, but the token's pools hold almost nothing next to its
+   * market cap: nobody could sell at it, so no value is kept (22 Dec 2026).
+   */
+  lowLiquidity?: boolean;
 }
 
 export interface SafeOverview {
@@ -193,6 +195,7 @@ interface TokenResponse {
   balance: string;
   decimals?: number;
   valueUsd?: number;
+  isLowLiquidity?: boolean;
 }
 
 /**
@@ -271,8 +274,14 @@ export const readBalances = async (address: string, withNfts = true) => {
         balance: token.balance,
         decimals: token.decimals ?? 18,
         amount: toNumber(token.balance, token.decimals ?? 18),
+        // A price nobody could sell at is not a value: anyone can send a safe
+        // such a token; it led the card and swelled the total. The API
+        // marks it (22 Dec 2026).
         valueUsd:
-          typeof token.valueUsd === 'number' ? token.valueUsd : undefined
+          typeof token.valueUsd === 'number' && token.isLowLiquidity !== true
+            ? token.valueUsd
+            : undefined,
+        ...(token.isLowLiquidity === true ? { lowLiquidity: true } : {})
       }))
       .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
   };
@@ -295,6 +304,9 @@ export const featuredToken = (
   if (best?.valueUsd) return best;
   return tokens.length === 1 ? tokens[0] : undefined;
 };
+
+/** Said where a value would stand, for a token whose price is not counted. */
+export const LOW_LIQUIDITY = 'low liquidity, value not shown';
 
 export const worthOf = (
   egld: number,
@@ -404,6 +416,9 @@ export interface SafeCard {
   ownerAddress?: string;
 }
 
+/** What the API says of a contract whatever its views answer. */
+export type CodeSeen = Pick<SafeCard, 'identity' | 'ownerAddress'>;
+
 /**
  * Enough for one card of the list: what it holds, how many signatures it needs
  * out of how many members, what is waiting and how much has been proposed so
@@ -426,8 +441,16 @@ export const readCard = async (
       await cached(`quorum:${address}`, () => query<any>(address, 'getQuorum'))
     );
   } catch (error) {
-    // Refused is not "not a multisig": the list keeps the card it had.
-    if (isTransient(error)) throw error;
+    // Refused is not "not a multisig": the list keeps the card it had. What
+    // the API said of the contract goes along, since no view of its own should
+    // decide whether the red lines show (22 Dec 2026).
+    if (isTransient(error)) {
+      const seen: CodeSeen = {
+        identity: identityOf(info.codeHash),
+        ownerAddress: info.ownerAddress
+      };
+      throw Object.assign(error as Error, { seen });
+    }
     quorum = null;
   }
 
