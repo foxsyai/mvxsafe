@@ -10,7 +10,7 @@
  */
 import '../../display/restoreSetImmediate';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { IDENTITY_LINE, readCard } from 'multisig/reads';
 import { Safes } from 'pages/Safes/Safes';
@@ -68,5 +68,25 @@ test('a foreign owner is said while the safe is not read', async () => {
 test('control: a sound safe not read yet gets no red line', async () => {
   await openUnread({ identity: 'known', ownerAddress: SAFE });
   expect(screen.queryByText(IDENTITY_LINE.other)).toBeNull();
+  expect(screen.queryByText(/not in its own hands/)).toBeNull();
+});
+
+test('an owner that has changed since is not said from an older failure', async () => {
+  await openUnread({ identity: 'known', ownerAddress: STRANGER });
+  expect(screen.getByText(/not in its own hands/)).toBeInTheDocument();
+  (readCard as jest.Mock).mockResolvedValue({
+    address: SAFE,
+    tokens: [],
+    egld: 3.5,
+    quorum: 2,
+    worthUsd: 0,
+    identity: 'known',
+    ownerAddress: SAFE
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(screen.queryByText(/Not read yet/)).toBeNull());
+  (readCard as jest.Mock).mockRejectedValue(new Error('/accounts timed out'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+  await screen.findByText(/Not read yet, trying again/);
   expect(screen.queryByText(/not in its own hands/)).toBeNull();
 });

@@ -272,3 +272,48 @@ test('a card not read keeps what the API said of the contract', async () => {
     seen: { identity: 'other', ownerAddress: OTHER }
   });
 });
+
+/** The network tries a call and the contract it calls refuses in these words. */
+const refuseTrialsWith = (returnMessage: string) => {
+  const proxy = (network.networkProvider as any).backingProxyNetworkProvider;
+  proxy.axios = {
+    default: {
+      get: async () => ({
+        data: {
+          data: { account: { address: OTHER, nonce: 0, balance: '0' } },
+          code: 'successful'
+        }
+      }),
+      post: async () => {
+        posts++;
+        return {
+          data: { data: { txGasUnits: 0, returnMessage }, code: 'successful' }
+        };
+      }
+    }
+  };
+};
+
+test.each(['try later 429', 'Too Many Requests', 'timeout'])(
+  'a call that fails its trial with "%s" is tried once and holds no other read',
+  async (words) => {
+    refuseTrialsWith(words);
+    const { trialAsSafe } = require('multisig/inspect');
+    const trial = trialAsSafe(OTHER, OTHER, 0n, 'anything');
+    await jest.advanceTimersByTimeAsync(100);
+    let other = 'waits';
+    network
+      .cached('other', async () => 'read')
+      .then((value) => {
+        other = value;
+      });
+    await jest.advanceTimersByTimeAsync(500);
+    expect(other).toBe('read');
+    await jest.advanceTimersByTimeAsync(120000);
+    expect(await trial).toMatchObject({
+      how: 'refused',
+      error: { message: words }
+    });
+    expect(posts).toBe(1);
+  }
+);
