@@ -20,8 +20,10 @@ which blocks the call before any permission rule is evaluated) when:
   - any path argument has a `.git` component, as written or resolved (any letter case);
   - a Glob pattern or a Grep glob contains `..` or a backslash;
   - one alternative of a pattern (split at whitespace, at commas outside braces and at every {a,b}
-    group) has a segment that can match `.git` (`.gi?`, `[.]git`, `*.git`; a bare `*` or `**` is
-    recursion, which Claude Code's own excludes and the .git deny cover);
+    group) has a segment that can match `.git` (`.gi?`, `[.]git`, `*.git`; a bare `*` or `**` beside
+    a named segment is recursion);
+  - one alternative of a Grep glob is made of `*` and `**` alone: it would undo Claude Code's own
+    `.git` exclude and leave the .git deny as the only cover (X-266edf72f8);
   - the fixed part of any Glob alternative (up to its first wildcard) leads outside the workspace
     or into `.git`;
   - the call cannot be read: bad JSON, a missing or relative cwd, a non-string path, a NUL byte,
@@ -231,12 +233,24 @@ def alternatives(raw, what):
     for alt in out:
         for seg in re.split(r"[/\\]", alt):
             seg = any_char_for_classes(seg)
-            # A bare * or ** also matches .git, but that is recursion, which Claude Code's own VCS
-            # excludes and the Read(./.git/**) deny keep out of .git; any other segment that can
-            # spell .git (.gi?, [.]git, *.git, .*) is refused here.
+            # A bare * or ** also matches .git, but beside a named segment that is recursion: the
+            # whole glob does not match the .git folder itself, so Claude Code's own exclude stands
+            # (check_grep_glob refuses the rest). Any other segment that can spell .git (.gi?,
+            # [.]git, *.git, .*) is refused here.
             if seg not in ("", "*", "**") and fnmatch.fnmatchcase(".git", seg.lower()):
                 raise Refused(f"{what} {raw!r} can match a .git directory (segment {seg!r})")
     return out
+
+
+def check_grep_glob(raw):
+    """alternatives(), and no alternative made of * and ** alone. Claude Code (2.1.296) gives ripgrep
+    its own `!.git` first and the glob asked for after it, and the last glob that matches wins: such
+    a glob brings .git back, and only the Read(./.git/**) deny is left to keep the token in
+    .git/config out of the results. Without a glob the search is the same and `!.git` stands
+    (X-266edf72f8, audit of 21 Dec 2026)."""
+    for alt in alternatives(raw, "the Grep glob"):
+        if alt and all(seg in ("", "*", "**") for seg in alt.split("/")):
+            raise Refused(f"the Grep glob {raw!r} matches everything, .git too: leave glob out for the same search")
 
 
 def glob_base(pattern):
@@ -434,7 +448,7 @@ def check(event, workspace, verdict=None, repo=None, pr=None, marks=None):
             if field in PATH_FIELDS[tool] or PATHLIKE_NAME.search(field):
                 check_path(value, cwd, ws, f"{tool} {field}")
         if tool == "Grep" and "glob" in args:
-            alternatives(args["glob"], "the Grep glob")
+            check_grep_glob(args["glob"])
         if tool == "Glob":
             pattern = args["pattern"]
             root = args.get("path") or cwd
