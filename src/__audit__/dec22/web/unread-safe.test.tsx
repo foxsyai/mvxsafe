@@ -1,0 +1,72 @@
+/**
+ * A safe whose views never answer still says whose code it runs (audit
+ * follow-up, 22 Dec 2026).
+ *
+ * The list drew the red lines on unknown code and on a foreign owner from a
+ * card that was read whole. A contract that keeps its views from answering, by
+ * running out of time for example, was "Not read yet, trying again..." and
+ * nothing else, although the API had already said what code it runs and who
+ * owns it.
+ */
+import '../../display/restoreSetImmediate';
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { IDENTITY_LINE, readCard } from 'multisig/reads';
+import { Safes } from 'pages/Safes/Safes';
+
+const SAFE = 'erd1qqqqqqqqqqqqqpgq4a8ursp5sf376rpqecz89p56pzjh9cv76qlsljglrq';
+const STRANGER =
+  'erd1qyu5wthldzr8wx5c9ucg8kjagg0jfs53s8nr3zpz3hypefsdd8ssycr6th';
+
+jest.mock('lib', () => ({
+  useGetIsLoggedIn: () => false,
+  useGetAccount: () => ({ address: '', nonce: 0 })
+}));
+jest.mock('components/Address', () => ({
+  AddressLine: ({ address }: { address: string }) => <span>{address}</span>
+}));
+jest.mock('multisig/reads', () => ({
+  ...jest.requireActual('multisig/reads'),
+  readCard: jest.fn(),
+  readUserRole: jest.fn(() => new Promise(() => undefined))
+}));
+
+const openUnread = async (seen: object) => {
+  (readCard as jest.Mock).mockRejectedValue(
+    Object.assign(new Error('timed out'), { seen })
+  );
+  window.localStorage.setItem(
+    'mvxsafe.savedSafes',
+    JSON.stringify([{ name: 'Watched', address: SAFE }])
+  );
+  render(
+    <MemoryRouter>
+      <Safes />
+    </MemoryRouter>
+  );
+  await screen.findByText(/Not read yet, trying again/);
+};
+
+afterEach(() => {
+  window.sessionStorage.clear();
+  window.localStorage.clear();
+});
+
+test('unknown code is said while the safe is not read', async () => {
+  await openUnread({ identity: 'other', ownerAddress: SAFE });
+  expect(screen.getByText(IDENTITY_LINE.other)).toBeInTheDocument();
+  expect(screen.queryByText(/not in its own hands/)).toBeNull();
+});
+
+test('a foreign owner is said while the safe is not read', async () => {
+  await openUnread({ identity: 'known', ownerAddress: STRANGER });
+  expect(screen.getByText(/not in its own hands/)).toBeInTheDocument();
+  expect(screen.getByText(STRANGER)).toBeInTheDocument();
+});
+
+test('control: a sound safe not read yet gets no red line', async () => {
+  await openUnread({ identity: 'known', ownerAddress: SAFE });
+  expect(screen.queryByText(IDENTITY_LINE.other)).toBeNull();
+  expect(screen.queryByText(/not in its own hands/)).toBeNull();
+});

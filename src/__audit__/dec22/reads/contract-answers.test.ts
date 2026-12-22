@@ -10,11 +10,13 @@
  *  - refuse getQuorum in words of its own: the refusal read as a network
  *    failure, the list kept "Not read yet, trying again..." and never showed
  *    the red line on its unknown code;
- *  - write 429 or 1015 in them: the one queue every read shares was paused,
- *    again at each attempt.
+ *  - write 429 in them: the one queue every read shares was paused, again at
+ *    each attempt;
+ *  - answer with bytes that do not decode, and have the same two effects: the
+ *    SDK's error quotes those bytes (review of the first fix).
  *
  * Expected: a refusal that carries the node's code is the contract's answer,
- * whatever it says. The shipped network.ts and the real SDK run here; only the
+ * whatever it says, and so is an answer that cannot be decoded. The shipped network.ts and the real SDK run here; only the
  * HTTP call under them is replaced, with bodies as the API sent them live.
  */
 type Http = { status: number; data: unknown } | { drop: string };
@@ -38,6 +40,31 @@ const answerQueriesWith = (http: Http) => {
       }
     }
   };
+};
+/** Every view answered, with these parts for each function. */
+const answerViewsWith = (parts: Record<string, string[]>, body?: unknown) => {
+  (network.networkProvider as any).axios = {
+    default: {
+      post: async (_url: string, query: { funcName: string }) => {
+        posts++;
+        return {
+          data: body ?? {
+            returnCode: 'ok',
+            returnMessage: '',
+            returnData: (parts[query.funcName] ?? []).map((part) =>
+              Buffer.from(part, 'latin1').toString('base64')
+            )
+          }
+        };
+      }
+    }
+  };
+};
+const cardOf = async () => {
+  const reading = reads.readCard(OTHER);
+  reading.catch(() => {});
+  await jest.advanceTimersByTimeAsync(120000);
+  return reading;
 };
 const refusal = (code: string, message: string): Http => ({
   status: 400,
@@ -192,4 +219,58 @@ test('control: a view that ran out of time on the node is asked again', async ()
   await jest.advanceTimersByTimeAsync(120000);
   await reading;
   expect(posts).toBeGreaterThan(1);
+});
+
+test('an empty answer is an answer: the unknown code is said', async () => {
+  answerViewsWith({});
+  const card = await cardOf();
+  expect(card.quorum).toBeNull();
+  expect(card.identity).toBe('other');
+});
+
+test.each(['429', 'Too Many Requests'])(
+  'a board member written "%s" holds no other read',
+  async (member) => {
+    answerViewsWith({ getQuorum: ['\x02'], getAllBoardMembers: [member] });
+    const reading = reads.readCard(OTHER).catch(() => null);
+    await jest.advanceTimersByTimeAsync(3000);
+    let other = 'waits';
+    network
+      .cached('other', async () => 'read')
+      .then((value) => {
+        other = value;
+      });
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(other).toBe('read');
+    await jest.advanceTimersByTimeAsync(120000);
+    await reading;
+  }
+);
+
+test('a trap that says 429 holds no other read either', async () => {
+  answerQueriesWith(refusal('execution failed', 'trap 429'));
+  expect(await queueAfterRefusal()).toBe('read');
+});
+
+test('control: a page in place of an answer is not the contract speaking', async () => {
+  answerViewsWith({}, '<html>Sign in to this network</html>');
+  await expect(cardOf()).rejects.toThrow();
+});
+
+test('control: a card that decodes is read whole', async () => {
+  answerViewsWith({
+    getQuorum: ['\x02'],
+    getAllBoardMembers: ['a'.repeat(32), 'b'.repeat(32)],
+    getActionLastIndex: ['\x05']
+  });
+  const card = await cardOf();
+  expect(card).toMatchObject({ quorum: 2, boardSize: 2, actionCount: 5 });
+});
+
+test('a card not read keeps what the API said of the contract', async () => {
+  answerQueriesWith({ drop: 'socket hang up' });
+  await expect(cardOf()).rejects.toMatchObject({
+    message: expect.stringContaining('socket hang up'),
+    seen: { identity: 'other', ownerAddress: OTHER }
+  });
 });
