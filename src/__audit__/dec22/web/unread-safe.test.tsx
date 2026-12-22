@@ -114,3 +114,42 @@ test('a code hash or owner the API left out keeps the lines the card showed', as
   expect(screen.getByText(/not in its own hands/)).toBeInTheDocument();
   expect(screen.getByText(STRANGER)).toBeInTheDocument();
 });
+
+// Second review of PR #57: a kept card that could not be verified, then a read
+// that fails after the API did give the code hash. The amber line says the API
+// gave none just now; it must go, not stand beside what the API did say.
+const keptUnverified = () =>
+  window.sessionStorage.setItem(
+    'mvxsafe.cards',
+    JSON.stringify({
+      [SAFE]: {
+        address: SAFE,
+        tokens: [],
+        egld: 3.5,
+        quorum: 2,
+        worthUsd: 0,
+        identity: 'unverified',
+        ownerAddress: SAFE
+      }
+    })
+  );
+
+test('a code hash the API gave since takes the amber line away: unknown code', async () => {
+  keptUnverified();
+  await openUnread({ identity: 'other', ownerAddress: SAFE });
+  expect(screen.getByText(IDENTITY_LINE.other)).toBeInTheDocument();
+  expect(screen.queryByText(IDENTITY_LINE.unverified)).toBeNull();
+});
+
+test('a code hash the API gave since takes the amber line away: known code', async () => {
+  keptUnverified();
+  await openUnread({ identity: 'known', ownerAddress: SAFE });
+  expect(screen.queryByText(IDENTITY_LINE.unverified)).toBeNull();
+  expect(screen.queryByText(IDENTITY_LINE.other)).toBeNull();
+});
+
+test('control: a kept card that could not be verified keeps its amber line', async () => {
+  keptUnverified();
+  await openUnread({ identity: 'unverified', ownerAddress: '' });
+  expect(screen.getByText(IDENTITY_LINE.unverified)).toBeInTheDocument();
+});
