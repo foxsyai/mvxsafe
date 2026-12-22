@@ -90,3 +90,27 @@ test('an owner that has changed since is not said from an older failure', async 
   await screen.findByText(/Not read yet, trying again/);
   expect(screen.queryByText(/not in its own hands/)).toBeNull();
 });
+
+// Review of PR #57: back on the list, the card kept for the session shows its
+// lines at once. The API can answer the account without its code hash or owner
+// just as a view times out; what it did not say must not take those lines away.
+test('a code hash or owner the API left out keeps the lines the card showed', async () => {
+  window.sessionStorage.setItem(
+    'mvxsafe.cards',
+    JSON.stringify({
+      [SAFE]: {
+        address: SAFE,
+        tokens: [],
+        egld: 3.5,
+        quorum: 2,
+        worthUsd: 0,
+        identity: 'other',
+        ownerAddress: STRANGER
+      }
+    })
+  );
+  await openUnread({ identity: 'unverified', ownerAddress: '' });
+  expect(screen.getByText(IDENTITY_LINE.other)).toBeInTheDocument();
+  expect(screen.getByText(/not in its own hands/)).toBeInTheDocument();
+  expect(screen.getByText(STRANGER)).toBeInTheDocument();
+});
