@@ -33,6 +33,7 @@ import {
   VESTING_LIMITS,
   VestingFacts
 } from 'multisig/vesting';
+import { readHeldCancelKeys } from 'multisig/vestingReads';
 import type { HeldCancelKey, VestingState } from 'multisig/vestingReads';
 import { ALICE, BOB, SAFE } from '../../__audit__/display/fixtures';
 
@@ -335,6 +336,67 @@ describe('Cancel a vesting', () => {
       SAFE,
       expect.objectContaining({ pin, collection: pin.cancelKey, nonce: 5 })
     );
+  });
+
+  // The keys show as they are read, before the decimals of their tokens: the
+  // form gave 10 FOXSY as 10000000000000000000 base units until those came,
+  // about a second on devnet (24 Dec 2026).
+  describe("while the token's decimals are still being read", () => {
+    const network = jest.requireMock('multisig/network');
+    const held: HeldCancelKey[] = [
+      { identifier: `${pin.cancelKey}-05`, nonce: 5, vesting: state }
+    ];
+    const open = async (token: Promise<unknown>) => {
+      const { api } = network;
+      jest
+        .spyOn(network, 'api')
+        .mockImplementation((path) =>
+          path === `/tokens/${TOKEN}` ? token : api(path)
+        );
+      (readHeldCancelKeys as jest.Mock).mockImplementationOnce(
+        async (_pin, _safe, { onProgress }) => {
+          onProgress(held);
+          return held;
+        }
+      );
+      render(
+        <CancelVestingForm
+          safe={SAFE}
+          signer={signer}
+          onProposed={() => undefined}
+        />
+      );
+      await act(async () => undefined);
+      fireEvent.click(screen.getByRole('radio'));
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('says so, gives no amount and holds Propose; then gives them in the token', async () => {
+      let answer: (token: unknown) => void = () => undefined;
+      await open(new Promise((resolve) => (answer = resolve)));
+      expect(screen.getByText(/reading its amounts/)).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/base units/);
+      expect(document.body.textContent).not.toMatch(/comes back to this safe/);
+      expect(propose()).toBeDisabled();
+      await act(async () => answer({ decimals: 18, type: 'FungibleESDT' }));
+      expect(document.body.textContent).not.toMatch(/reading its amounts/);
+      expect(
+        screen.getByText(
+          /0 FOXSY-5d5f3e stays theirs to claim and 10 FOXSY-5d5f3e comes back to this safe/
+        )
+      ).toBeInTheDocument();
+      expect(propose()).toBeEnabled();
+    });
+
+    it('control: decimals that cannot be read give base units and the cancel can still be proposed', async () => {
+      await open(Promise.reject(new Error('not read')));
+      expect(
+        screen.getByText(
+          /10000000000000000000 base units of FOXSY-5d5f3e comes back to this safe/
+        )
+      ).toBeInTheDocument();
+      expect(propose()).toBeEnabled();
+    });
   });
 
   it('says when a key is for a vesting someone else created (FIN-CAL-02)', async () => {
