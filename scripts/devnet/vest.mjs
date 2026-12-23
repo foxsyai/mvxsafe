@@ -30,6 +30,12 @@
 //   pastcancel   the safe cancels both with its cancel keys: the unvested
 //                rest comes back to it
 //
+// mvxvest version 5 (23 Dec 2026), on the PINNED devnet mvxvest:
+//   v5         one cancelable vesting, its first tranche a day old: created
+//              with the gas the card gives, the first tranche claimed, the
+//              rest cancelled back to the safe, every amount exact. It stops
+//              where it was and goes on from there when run again.
+//
 // State and every hash: scripts/devnet/vest-state.json. Results:
 // docs/vestings-from-a-safe.md.
 import { blake2b } from '@noble/hashes/blake2b';
@@ -37,6 +43,7 @@ import { Abi, Address, SmartContractTransactionsFactory, Token, TokenTransfer, T
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { performPlan } from '../../src/multisig/gas.js';
 import {
+  batchBudget,
   buildProposeCancelVesting,
   buildProposeVestings,
   CANCEL_GAS_NEED,
@@ -480,6 +487,94 @@ const steps = {
       const stillHeld = (await heldKeys(PINNED.cancelKey)).some((nft) => nft.identifier === v.cancelKey);
       v.cancelled = { action: v.cancelPending, back: back.toString(), keyBurned: !stillHeld };
       delete v.cancelPending;
+      save();
+    }
+  },
+
+  async v5() {
+    const [alice, bob, erin] = ['alice', 'bob', 'erin'].map(load);
+    const beneficiary = erin.address.toBech32();
+    const label = 'mvxsafe on version 5';
+    const run = (state.v5 ??= { first: Math.floor(Date.now() / 1000) - DAY });
+    const tranches = [
+      { time: run.first, amount: 2n * UNIT },
+      { time: run.first + 180 * DAY, amount: 3n * UNIT }
+    ];
+    const entries = [{ beneficiary, schedule: trancheSchedule(tranches) }];
+    const facts = await readFacts(PINNED, TOKEN);
+    console.log(`       mvxvest runs ${facts.codeHash}`);
+    /** What a balance moved by, once it has moved. */
+    const moved = async (address, before) => {
+      for (let at = 0; at < 12; at++) {
+        await sleep(3000);
+        const change = (await tokenBalance(address)) - before;
+        if (change !== 0n) return change;
+      }
+      return 0n;
+    };
+    const exact = (what, got, wanted) => {
+      console.log(`       ${what}: ${shown(got)} ${TOKEN}, expected ${shown(wanted)}: ${got === wanted ? 'EXACT' : 'DIFFERENT'}`);
+      if (got !== wanted) throw new Error(`${what}: not what was expected`);
+    };
+
+    if (!run.created) {
+      const payment = vestingPayment(entries, facts);
+      const input = { pin: PINNED, facts, safe: SAFE, token: TOKEN, cancelable: true, label, entries, decimals: 18 };
+      const ticked = pastKeyOf(entries, Math.floor(Date.now() / 1000), TOKEN);
+      const problem = vestingProblem({ ...input, pastTicked: ticked });
+      if (problem) throw new Error(`refused before proposing: ${problem}`);
+      if (run.action === undefined) {
+        run.action = await propose(SAFE, (context) => buildProposeVestings(context, { ...input, pastTicked: ticked }), alice, label, log);
+        await sign(SAFE, run.action, bob, label, log);
+        save();
+      }
+      const keysOf = async (collection, address) => new Set((await heldKeys(collection, address)).map((nft) => nft.nonce));
+      const [cancelBefore, claimBefore] = await Promise.all([keysOf(PINNED.cancelKey, SAFE), keysOf(PINNED.claimKey, beneficiary)]);
+      const before = await tokenBalance(SAFE);
+      await perform(SAFE, run.action, alice, label, batchBudget(input), log);
+      exact('the safe paid', -(await moved(SAFE, before)), payment.tokenAmount);
+      await sleep(6000);
+      const cancelKey = (await heldKeys(PINNED.cancelKey)).find((nft) => !cancelBefore.has(nft.nonce));
+      const claimKey = (await heldKeys(PINNED.claimKey, beneficiary)).find((nft) => !claimBefore.has(nft.nonce));
+      if (!cancelKey || !claimKey) throw new Error('a key did not arrive');
+      run.created = { cancelKey: cancelKey.identifier, cancelNonce: cancelKey.nonce, claimKey: claimKey.identifier, claimNonce: claimKey.nonce };
+      save();
+      console.log(`       keys: ${cancelKey.identifier} in the safe, ${claimKey.identifier} with erin`);
+    }
+
+    if (!run.claimed) {
+      const before = await tokenBalance(beneficiary);
+      const claim = await vestFactory.createTransactionForExecute(erin.address, {
+        contract: Address.newFromBech32(PINNED.address),
+        function: 'claim',
+        gasLimit: 0n,
+        arguments: [],
+        tokenTransfers: [new TokenTransfer({ token: new Token({ identifier: PINNED.claimKey, nonce: BigInt(run.created.claimNonce) }), amount: 1n })]
+      });
+      await send(claim, erin, `erin claims with ${run.created.claimKey}`, { log });
+      exact('erin received', await moved(beneficiary, before), tranches[0].amount);
+      run.claimed = true;
+      save();
+    }
+
+    if (!run.cancelled) {
+      const cancelLabel = `cancel ${run.created.cancelKey}`;
+      if (run.cancelAction === undefined) {
+        run.cancelAction = await propose(
+          SAFE,
+          (context) => buildProposeCancelVesting(context, { pin: PINNED, facts, collection: PINNED.cancelKey, nonce: run.created.cancelNonce }),
+          alice,
+          cancelLabel,
+          log
+        );
+        await sign(SAFE, run.cancelAction, bob, cancelLabel, log);
+        save();
+      }
+      const before = await tokenBalance(SAFE);
+      const plan = performPlan({ name: 'SendAsyncCall', callNeed: cancelGasNeed(tranches.length) });
+      await perform(SAFE, run.cancelAction, alice, cancelLabel, plan.gasLimit, log);
+      exact('the safe got back', await moved(SAFE, before), tranches[1].amount);
+      run.cancelled = true;
       save();
     }
   },
