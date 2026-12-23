@@ -30,7 +30,8 @@ const atLeast = (version: string, floor: string): boolean => {
   return true;
 };
 
-// The first fixed patch of each major line.
+// The first fixed patch of each major line. A line not listed here fails the
+// test on purpose: check it against the advisory before adding it.
 const fixed: Record<string, string> = {
   '5': '5.7.3',
   '6': '6.3.2',
