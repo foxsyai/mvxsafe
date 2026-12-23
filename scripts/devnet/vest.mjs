@@ -33,8 +33,9 @@
 // mvxvest version 5 (23 Dec 2026), on the PINNED devnet mvxvest:
 //   v5         one cancelable vesting, its first tranche a day old: created
 //              with the gas the card gives, the first tranche claimed, the
-//              rest cancelled back to the safe, every amount exact. It stops
-//              where it was and goes on from there when run again.
+//              rest cancelled back to the safe, every amount exact. Run again,
+//              it skips the parts vest-state.json says are done. Stopped in the
+//              middle of one, finish that part by hand first.
 //
 // State and every hash: scripts/devnet/vest-state.json. Results:
 // docs/vestings-from-a-safe.md.
@@ -525,8 +526,8 @@ const steps = {
       if (problem) throw new Error(`refused before proposing: ${problem}`);
       if (run.action === undefined) {
         run.action = await propose(SAFE, (context) => buildProposeVestings(context, { ...input, pastTicked: ticked }), alice, label, log);
-        await sign(SAFE, run.action, bob, label, log);
         save();
+        await sign(SAFE, run.action, bob, label, log);
       }
       const keysOf = async (collection, address) => new Set((await heldKeys(collection, address)).map((nft) => nft.nonce));
       const [cancelBefore, claimBefore] = await Promise.all([keysOf(PINNED.cancelKey, SAFE), keysOf(PINNED.claimKey, beneficiary)]);
@@ -567,8 +568,8 @@ const steps = {
           cancelLabel,
           log
         );
-        await sign(SAFE, run.cancelAction, bob, cancelLabel, log);
         save();
+        await sign(SAFE, run.cancelAction, bob, cancelLabel, log);
       }
       const before = await tokenBalance(SAFE);
       const plan = performPlan({ name: 'SendAsyncCall', callNeed: cancelGasNeed(tranches.length) });

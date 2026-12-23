@@ -474,6 +474,10 @@ const run = async () => {
       })
       .filter({ hasText: load('erin').address.toBech32() })
       .first();
+    // The key shows before its amounts: they wait for the token's decimals.
+    await choice
+      .filter({ hasText: 'comes back to this safe' })
+      .waitFor({ timeout: LONG });
     const line = await choice.innerText();
     const key = line.match(new RegExp(`${CANCEL_KEY}-[0-9a-f]+`))[0];
     check(

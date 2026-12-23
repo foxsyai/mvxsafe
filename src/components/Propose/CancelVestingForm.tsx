@@ -15,7 +15,8 @@ import {
   readHeldCancelKey,
   readHeldCancelKeys,
   readVestingFacts,
-  readVestingOfCancelKey
+  readVestingOfCancelKey,
+  VestingState
 } from 'multisig/vestingReads';
 import { explainWalletFailure } from 'multisig/walletFailure';
 import { FormProps } from './CallForm';
@@ -53,6 +54,7 @@ export const CancelVestingForm = ({
   const [keys, setKeys] = useState<HeldCancelKeyList | null>(null);
   // Keys read on their own: one chosen before its turn or named by identifier.
   const [own, setOwn] = useState<Record<number, HeldCancelKey>>({});
+  // By token: absent while they are being read, null when they cannot be.
   const [decimals, setDecimals] = useState<Record<string, number | null>>({});
   const [facts, setFacts] = useState<VestingFacts | null>(null);
   const [readError, setReadError] = useState('');
@@ -224,6 +226,8 @@ export const CancelVestingForm = ({
     : Object.values(own);
   const notRead = shown.filter((held) => held.notRead).length;
 
+  const amountsRead = (vesting: VestingState) =>
+    decimals[vesting.token] !== undefined;
   const key = shown.find((candidate) => candidate.nonce === chosen) ?? null;
   const problem =
     key && facts
@@ -241,7 +245,9 @@ export const CancelVestingForm = ({
               ? 'mvxvest knows no vesting for this key.'
               : key.vesting.cancelledAt > 0
                 ? 'This vesting was already cancelled.'
-                : '')
+                : !amountsRead(key.vesting)
+                  ? 'The amounts of this vesting are being read.'
+                  : '')
       : '';
   const ready = Boolean(key && facts && !problem);
 
@@ -327,7 +333,10 @@ export const CancelVestingForm = ({
                         <span className='font-mono text-white'>
                           {vesting.beneficiary}
                         </span>
-                        : {amount(vesting.total, vesting.token)} in all.{' '}
+                        :{' '}
+                        {amountsRead(vesting)
+                          ? `${amount(vesting.total, vesting.token)} in all.`
+                          : 'reading its amounts...'}{' '}
                         {vesting.creator !== safe && (
                           <span className='text-[#FBBF24]'>
                             Created by{' '}
@@ -339,6 +348,7 @@ export const CancelVestingForm = ({
                         {vesting.cancelledAt > 0
                           ? 'Already cancelled.'
                           : outcome &&
+                            amountsRead(vesting) &&
                             `Cancelled now, ${amount(outcome.toBeneficiary, vesting.token)} stays theirs to claim and ${amount(outcome.toSafe, vesting.token)} comes back to this safe.`}
                       </>
                     ) : held.notRead ? (
@@ -402,7 +412,7 @@ export const CancelVestingForm = ({
         )}
       </div>
 
-      {key?.vesting && (
+      {key?.vesting && amountsRead(key.vesting) && (
         <VestingDetails
           details={{
             kind: 'cancel',
