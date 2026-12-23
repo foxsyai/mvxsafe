@@ -33,9 +33,12 @@ those, [open an issue](https://github.com/foxsyai/mvxsafe/issues/new/choose).
 
 ## What has been reviewed
 
-Adversarial audits run with an AI model, not by an outside firm. The proofs of the findings in this
-repository's code are the tests and scripts in `src/__audit__/`. None of this is a promise that no
-bug remains.
+Adversarial audits run with an AI model, not by an outside firm: ten so far, from 7 October to
+22 December 2026. Every finding they proved is fixed. The proofs of the findings in this repository's
+code are the tests and scripts in `src/__audit__/`. What the last two audits (21 and 22 December 2026)
+found in released versions is published, with the versions concerned, as
+[security advisories](https://github.com/foxsyai/mvxsafe/security/advisories?state=published). None of
+this is a promise that no bug remains.
 
 The live site names its commit in `/version.txt` and in the footer: a clean build of that commit with
 `pnpm install --frozen-lockfile` and `pnpm build-mainnet` gives the same files, which anyone can
