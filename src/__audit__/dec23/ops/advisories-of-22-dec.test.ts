@@ -160,7 +160,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
     }
   });
 
-  it('never reaches the parser from the runtime entry of react-output-target or a file it imports', () => {
+  it('never reaches the parser or ts-morph from the runtime entry of react-output-target or a file it imports', () => {
     // pnpm puts a package's dependencies next to it; react-output-target does
     // not export its package.json, so it is found there.
     const ui = realpathSync(join(root, 'node_modules/@multiversx/sdk-dapp-ui'));
@@ -174,7 +174,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
       }
       seen.add(file);
       const text = readFileSync(file, 'utf8');
-      expect([file, /html-react-parser|\.\/ssr/.test(text)]).toEqual([
+      expect([file, /html-react-parser|ts-morph|\.\/ssr/.test(text)]).toEqual([
         file,
         false
       ]);
@@ -185,10 +185,12 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
       }
     }
     // Control: the entry and its chunk were read; the parser is in the
-    // server-side entry, so the pattern is the right one.
+    // server-side entry and ts-morph in the code generator's (both out of the
+    // tree since 24 Dec 2026), so the pattern is the right one.
     expect(seen.size).toBeGreaterThanOrEqual(4);
     expect(readFileSync(join(dist, 'ssr.js'), 'utf8')).toMatch(
       /html-react-parser/
     );
+    expect(readFileSync(join(dist, 'index.js'), 'utf8')).toMatch(/ts-morph/);
   });
 });

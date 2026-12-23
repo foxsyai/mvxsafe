@@ -75,9 +75,16 @@ describe('the alerts left open on 23 Dec 2026', () => {
   });
 
   it('the audit gate passes over nothing', () => {
-    expect(workspace).not.toMatch(/^\s*ignoreGhsas:/m);
-    expect(workspace).not.toMatch(/^\s*ignoreCves:/m);
-    expect(workspace).not.toMatch(/^\s+- GHSA-/m);
+    // pnpm reads auditConfig from either file, in any YAML style, so no
+    // auditConfig at all is allowed outside a comment (review of PR #79).
+    const settings = workspace
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n');
+    expect(settings).toMatch(/^overrides:/m);
+    expect(settings).not.toMatch(/auditConfig|ignoreGhsas|ignoreCves/);
+    const pkg = readFileSync(join(root, 'package.json'), 'utf8');
+    expect(pkg).not.toMatch(/auditConfig|ignoreGhsas|ignoreCves/);
   });
 });
 
