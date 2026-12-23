@@ -20,8 +20,8 @@ Built after xsafe.io stopped working, so that the owners of these safes keep a w
 
 ## State
 
-Reading and acting. Connect a wallet and, on a safe whose board you sit on, you can propose
-(tokens, EGLD, add or remove a member, change the quorum), sign, remove your signature, carry an action out once the quorum is reached and discard one. The whole cycle is proven end to end
+Reading and acting. Connect a wallet (xPortal, the browser extension, the web wallet, a Ledger or, on
+a computer, MetaMask) and, on a safe whose board you sit on, you can propose (tokens, EGLD, add or remove a member, change the quorum), sign, remove your signature, carry an action out once the quorum is reached and discard one. The whole cycle is proven end to end
 on a test network, by a script that uses the same builders the app ships.
 
 A safe can also act on contracts it owns: propose an upgrade from a source contract (and deploy
@@ -31,6 +31,11 @@ signing; what would fail after the signatures is refused before them. Gas follow
 much more than needed: simulated where the network can, a measured budget where it cannot. All of
 it, the figures and the devnet rehearsal with its transactions, is in
 [docs/upgrade-and-calls.md](docs/upgrade-and-calls.md).
+
+A safe can create vestings on [mvxvest](https://mvxvest.io) and cancel them. The safe is their creator,
+so the cancel keys and every refund come to it. Each vesting is listed on the action, with its dates,
+its amounts and the fees, before anyone signs. The rules, the gas and the devnet runs are in
+[docs/vestings-from-a-safe.md](docs/vestings-from-a-safe.md).
 
 A new safe can be created from the interface too: the wallet signs the deployment and then a
 second transaction that hands the safe to itself. The guide at /guide walks through all of it

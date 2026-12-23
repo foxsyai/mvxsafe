@@ -431,7 +431,7 @@ export const Guide = () => {
           to zero before the batch is proposed.
           <Shot
             src='/shots/22-vesting-cards.jpg'
-            caption='A cancel and a batch waiting on a devnet safe: what each one does now, every vesting with its dates and amounts and the fees.'
+            caption='A batch and a cancel waiting on a devnet safe: what each one does now, every vesting with its dates and amounts and the fees.'
           />
           Cancel a vesting sends one of the safe&apos;s cancel keys back to
           mvxvest. Its card names the vesting it stops. It also says what has
