@@ -15,7 +15,7 @@
     "@multiversx/sdk-dapp-ui": "^0.1.26",
     "@multiversx/sdk-dapp-utils": "^3.1.0",
     "@noble/hashes": "1.8.0",
-    "axios": "^1.20.0",
+    "axios": "^1.21.0",
     "bignumber.js": "^9.3.1",
     "classnames": "^2.5.1",
     "luxon": "^3.7.2",
