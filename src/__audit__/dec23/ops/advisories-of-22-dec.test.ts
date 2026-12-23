@@ -55,6 +55,19 @@ const ignored = (): string[] => {
   );
 };
 
+// The parser chain that brings domutils. CHAIN_IMPORT: an import of any link or of
+// the server-side entry of react-output-target (review of PR #64: the app could
+// also import a link itself).
+const PARSER_CHAIN = [
+  'domutils',
+  'htmlparser2',
+  'html-dom-parser',
+  'html-react-parser'
+];
+const CHAIN_IMPORT = new RegExp(
+  `['"](${PARSER_CHAIN.join('|')}|@stencil/react-output-target/ssr)(/[^'"]*)?['"]`
+);
+
 // The packages whose locked dependencies name this package (the snapshots part
 // of the lockfile: a key at two spaces, its dependencies at six).
 const dependents = (name: string): string[] => {
@@ -109,8 +122,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
     expect(
       text.some((t) => t.includes('@stencil/react-output-target/runtime'))
     ).toBe(true);
-    const parser = /@stencil\/react-output-target\/ssr|html-react-parser/;
-    expect(ui.filter((_, i) => parser.test(text[i]))).toEqual([]);
+    expect(ui.filter((_, i) => CHAIN_IMPORT.test(text[i]))).toEqual([]);
     // The app's own code (the proofs under __audit__ name the parser on purpose).
     const app = readdirSync(join(root, 'src'), {
       recursive: true,
@@ -119,9 +131,21 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
       .filter((file) => /\.(c|m)?(j|t)sx?$/.test(file))
       .filter((file) => !file.includes('__audit__'))
       .filter((file) =>
-        parser.test(readFileSync(join(root, 'src', file), 'utf8'))
+        CHAIN_IMPORT.test(readFileSync(join(root, 'src', file), 'utf8'))
       );
     expect(app).toEqual([]);
+  });
+
+  it("never names a link of the parser chain among the app's own dependencies", () => {
+    const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const named = [
+      'dependencies',
+      'devDependencies',
+      'optionalDependencies',
+      'peerDependencies'
+    ].flatMap((field) => Object.keys(pkg[field] ?? {}));
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((name) => PARSER_CHAIN.includes(name))).toEqual([]);
   });
 
   it('locks the parser chain with one dependent at each link, from domutils up to sdk-dapp-ui', () => {
@@ -160,7 +184,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
         false
       ]);
       for (const match of text.matchAll(
-        /(?:from ?|import\(|require\()['"](\.{1,2}\/[^'"]+)['"]/g
+        /(?:from ?|import ?\(?|require\()['"](\.{1,2}\/[^'"]+)['"]/g
       )) {
         queue.push(join(dirname(file), match[1]));
       }
