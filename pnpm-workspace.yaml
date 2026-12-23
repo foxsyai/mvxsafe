@@ -38,6 +38,16 @@ overrides:
   # (GHSA-mc5p-3gj7-h877, high, published 22 Dec), through WalletConnect's core,
   # which pins 1.44.0. 1.53.2 is the last patch of the first fixed line.
   es-toolkit@>=1.26.0 <1.53.1: 1.53.2
+  # 23 Dec 2026: the build tools Dependabot flagged (none ships): cross-spawn
+  # (command injection on Windows: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
+  # GHSA-w3gc-668g-rf8f), brace-expansion 1.x (CPU use, GHSA-q2hr-2g5m-vwhr),
+  # browserslist (a crash on a custom stats file, GHSA-73wf-gq98-2v4g) and
+  # baseline-browser-mapping (a crash on bad input, GHSA-w5vr-8v7q-w6rv). The
+  # versions Dependabot proposed.
+  cross-spawn@>=7.0.0 <7.1.1: 7.1.2
+  brace-expansion@<1.1.21: 1.1.22
+  browserslist@<4.28.7: 4.30.0
+  baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.46
 # `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). What
 # it may pass over, each with no way into the bundle and no fixed release the
 # tree can take:
