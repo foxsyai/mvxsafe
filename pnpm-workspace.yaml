@@ -55,6 +55,12 @@ overrides:
   # 7.8.6. The other copies belong to Babel, the ESLint plugins and Jest.
   semver@>=6.0.0 <6.3.2: 6.3.2
   semver@>=7.0.0 <7.8.6: 7.8.6
+  # 23 Dec 2026: js-yaml, CPU use in !!omap (GHSA-5p4m-2wfm-xmqj) and through
+  # empty merge sources (GHSA-2883-xcg3-v3hh), both rated high. Only tools use
+  # it (ESLint's legacy config loader, svgr's cosmiconfig, Jest's nyc config)
+  # and none ships. The latest patch of each line, which also caps long keys.
+  js-yaml@>=3.0.0 <3.15.2: 3.15.3
+  js-yaml@>=4.0.0 <4.3.2: 4.3.3
 # `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). What
 # it may pass over, each with no way into the bundle and no fixed release the
 # tree can take:
