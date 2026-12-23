@@ -3,7 +3,7 @@
  */
 // The review workflow, brought in line with foxleague-agent's on 6 Dec 2026:
 // - the runs: Claude Fable 5.2 at high effort on the main token first, then
-//   Fable on the backup token, then Claude Opus 5.5 at extra-high effort on the
+//   Fable on the backup token, then Claude Opus 5.6 at extra-high effort on the
 //   main token and last Opus on the backup token (the owner's choice of 22 Dec
 //   2026: Fable on both tokens before Opus); a run starts only when the one
 //   before it provably reached no model. The verdict names the run that gave
@@ -86,7 +86,7 @@ const RUNS = [
 ];
 
 describe('the review runs, as in foxleague-agent', () => {
-  it('reviews with Fable 5.2 at high effort first and Opus 5.5 at extra-high effort after it', () => {
+  it('reviews with Fable 5.2 at high effort first and Opus 5.6 at extra-high effort after it', () => {
     const fable = anchored('review_args');
     const opus = anchored('opus_args');
     expect(fable.slice(0, 2)).toEqual([
@@ -94,7 +94,7 @@ describe('the review runs, as in foxleague-agent', () => {
       '--effort high'
     ]);
     expect(opus.slice(0, 2)).toEqual([
-      '--model claude-opus-5-5',
+      '--model claude-opus-5-6',
       '--effort xhigh'
     ]);
     // Only the model and the effort differ: the same turns, settings and tools.
@@ -274,7 +274,7 @@ const INIT_FABLE = {
   subtype: 'init',
   model: 'claude-fable-5-2'
 };
-const INIT_OPUS = { type: 'system', subtype: 'init', model: 'claude-opus-5-5' };
+const INIT_OPUS = { type: 'system', subtype: 'init', model: 'claude-opus-5-6' };
 const ONLY_HAIKU = {
   type: 'result',
   is_error: true,
@@ -421,7 +421,7 @@ describe('the verdict names the run that gave it', () => {
       'pass\nread every file\n'
     );
     expect(got.status).toBe(0);
-    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+    expect(got.by).toBe('by=Opus 5.6 xhigh on the main token');
   });
 
   it('names Opus on the main token after Fable without a backup token', () => {
@@ -434,7 +434,7 @@ describe('the verdict names the run that gave it', () => {
       },
       'pass\nread every file\n'
     );
-    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+    expect(got.by).toBe('by=Opus 5.6 xhigh on the main token');
   });
 
   it('names the last run when no run recorded a verdict', () => {
@@ -446,7 +446,7 @@ describe('the verdict names the run that gave it', () => {
     });
     expect(got.status).toBe(1);
     expect(got.output).toContain(
-      'the last run: Opus 5.5 xhigh on the backup token'
+      'the last run: Opus 5.6 xhigh on the backup token'
     );
   });
 
