@@ -32,10 +32,12 @@ import {
   topEncode
 } from './legacyCalls.js';
 
-/** mvxvest's ABI, version 4: its reproducible build, code hash 0e9ebff7. */
+/** mvxvest's ABI, version 5: its reproducible build, code hash 4271ff12. */
 export const mvxvestAbi = Abi.create(mvxvestAbiJson);
 
-const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+// The only code accepted: version 5, on both networks since 23 Dec 2026. After
+// an upgrade of mvxvest, vestings are refused until its new hash is here.
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 
 /**
  * The one mvxvest each network may be called as, with the code it must run
@@ -46,13 +48,13 @@ const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
 const MVXVEST = {
   mainnet: {
     address: 'erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu',
-    codeHashes: [V4],
+    codeHashes: [V5],
     claimKey: 'VESTKEY-f56bea',
     cancelKey: 'VESTCANCEL-ae94f5'
   },
   devnet: {
     address: 'erd1qqqqqqqqqqqqqpgqak3uxq7z93x0rgjq5e47xvcmeuauukytf6cq26xfrp',
-    codeHashes: [V4],
+    codeHashes: [V5],
     claimKey: 'VESTKEY-8f217c',
     cancelKey: 'VESTCANCEL-bd731d'
   }
@@ -75,6 +77,8 @@ export const VESTING_LIMITS = {
   batchCancelable: 32,
   tranches: 120,
   labelBytes: 64,
+  // A vesting's total, in bytes: more than one transfer can carry (version 5).
+  totalBytes: 100,
   horizonSeconds: 30 * 365 * 24 * 60 * 60,
   // mvxsafe's own: a tranche dated further back than this is taken for a
   // typing mistake, never for an agreement (past tranche dates, 8 Dec 2026).
@@ -757,6 +761,11 @@ export const entryIssues = (
 
   if (total <= 0n)
     issues.push({ kind: 'refused', text: `${row}: its total is zero.` });
+  else if (topEncode(total).length > VESTING_LIMITS.totalBytes)
+    issues.push({
+      kind: 'refused',
+      text: `${row}: its total is longer than ${VESTING_LIMITS.totalBytes} bytes, more than one transfer can carry, which mvxvest refuses.`
+    });
   if (schedule.start > schedule.cliff || schedule.cliff > schedule.end)
     issues.push({
       kind: 'refused',

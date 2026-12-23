@@ -123,6 +123,7 @@ export declare const VESTING_LIMITS: {
   batchCancelable: number;
   tranches: number;
   labelBytes: number;
+  totalBytes: number;
   horizonSeconds: number;
   pastSeconds: number;
 };

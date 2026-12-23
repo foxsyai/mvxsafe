@@ -66,14 +66,14 @@ import type { VestingState } from 'multisig/vestingReads';
 
 const SAFE = 'erd1qqqqqqqqqqqqqpgqa36jq897x6drcq8arsumtw7tns8f98t3xezs2vdjvf';
 const WALLET = 'erd1vsfzda20hmvjc7f7mymvyff5gusql04yug2ehtchrdalj2dad85q3685a5';
-const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const UNIT = 10n ** 13n;
 const MONTH = 2629800;
 const NOW = 1793961456;
 const pin = mvxvestFor('devnet')!;
 
 const facts: VestingFacts = {
-  codeHash: V4,
+  codeHash: V5,
   creationPaused: false,
   claimKeyIssued: true,
   cancelKeyIssued: true,

@@ -48,7 +48,7 @@ import { nextChangeOf, outOfDate, secondOf } from 'multisig/vestingCard';
 import { readVestingOfCancelKey, VestingState } from 'multisig/vestingReads';
 import { ALICE, BOB, SAFE } from '../../__audit__/display/fixtures';
 
-const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const UNIT = 10n ** 18n;
 const DAY = 86400;
 const TOKEN = 'FOXSY-5d5f3e';
@@ -59,7 +59,7 @@ const T = (Math.floor(Date.now() / 1000 / DAY) + 30) * DAY;
 const NEXT = T + 10 * DAY;
 const mockChain = { stamp: 0 };
 const mockFacts: VestingFacts = {
-  codeHash: V4,
+  codeHash: V5,
   creationPaused: false,
   claimKeyIssued: true,
   cancelKeyIssued: true,

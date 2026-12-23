@@ -8,6 +8,8 @@
  *  1. The pin against the chain as read that day (recorded here, nothing is
  *     fetched): both networks' mvxvest run the code whose blake2b is V4, report
  *     the pinned collections, and their getLimits are the builder's limits.
+ *     Read again on 23 Dec 2026, after mvxvest's upgrade to version 5: only
+ *     the code changed.
  *  2. The payment against mvxvest's settle_payment and token_fee_of
  *     (create.rs), ported here and run over random batches: rounding per
  *     vesting, the EGLD fee per vesting, one token.
@@ -118,18 +120,19 @@ const randomBatch = (): NewVesting[] =>
     };
   });
 
-// --- 1. the pin, as read on 6 Nov 2026 ---------------------------------------
+// --- 1. the pin, as read on 6 Nov and again on 23 Dec 2026 -------------------
 
-describe('the pin against the chain as read on 6 Nov 2026', () => {
-  // blake2b-256 of the code field of /accounts/<mvxvest>, 29,464 bytes on both networks.
+describe('the pin against the chain as read on 23 Dec 2026', () => {
+  // blake2b-256 of the code field of /accounts/<mvxvest>, 29,521 bytes on both
+  // networks: version 5. On 6 Nov it was version 4, V4 above, 29,464 bytes.
   const READ = {
     mainnet: {
-      code: '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246',
+      code: '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70',
       claim: 'VESTKEY-f56bea',
       cancel: 'VESTCANCEL-ae94f5'
     },
     devnet: {
-      code: '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246',
+      code: '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70',
       claim: 'VESTKEY-8f217c',
       cancel: 'VESTCANCEL-bd731d'
     }
@@ -140,7 +143,7 @@ describe('the pin against the chain as read on 6 Nov 2026', () => {
 
   it.each(['mainnet', 'devnet'] as const)('%s: code, collections', (net) => {
     const pinned = mvxvestFor(net)!;
-    expect(pinned.codeHashes).toContain(READ[net].code);
+    expect(pinned.codeHashes).toEqual([READ[net].code]);
     expect(pinned.claimKey).toBe(READ[net].claim);
     expect(pinned.cancelKey).toBe(READ[net].cancel);
   });

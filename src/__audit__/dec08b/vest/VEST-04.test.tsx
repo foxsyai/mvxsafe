@@ -162,7 +162,7 @@ import { ALICE, BOB, CAROL, SAFE, useChain } from '../../display/fixtures';
 import { connectAs } from '../../display/mocks';
 
 const mockV4 =
-  '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+  '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const pin = mvxvestFor('devnet')!;
 const mockPinned = pin.address;
 /** The time of the network's latest block, in seconds. */

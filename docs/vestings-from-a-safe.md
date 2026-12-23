@@ -36,9 +36,10 @@ What the form refuses, the builder (`src/multisig/vesting.js`) refuses too. They
 what was read on chain at that moment:
 
 - **The contract:**
-  - only the network's pinned mvxvest, which must run a release mvxsafe accepts (version 4, code
-    hash `0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246`, hashed from the code
-    itself);
+  - only the network's pinned mvxvest, which must run a release mvxsafe accepts (version 5, code
+    hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, hashed from the code
+    itself). An upgrade of mvxvest therefore needs a release of mvxsafe first: until it is live,
+    every create and cancel is refused;
   - its key collections must be the pinned ones;
   - creation must not be paused;
   - the safe must be payable by smart contracts. Otherwise the keys and refunds could not reach it.
@@ -49,6 +50,8 @@ what was read on chain at that moment:
     sends a key, a built-in call each. The network allows 100 in a transaction. From a safe in
     mvxvest's shard the safe's own transfer counts too, so 49 with a token fee would be exactly 100;
   - at most 120 tranches each, every one more than zero;
+  - a total of at most 100 bytes each, which is less than 2^800 units. No real token comes near it.
+    mvxvest refuses a longer one since version 5, because one transfer could not carry it;
   - dates in whole seconds, strictly increasing, the last within 30 years;
   - a tranche dated at or before now only as a choice. Since 8 December 2026 mvxsafe takes one,
     because an agreement can date a tranche before the vesting is created. mvxvest takes it too:
