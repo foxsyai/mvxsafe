@@ -340,6 +340,40 @@ describe('a run whose own model never answered', () => {
     ).toBe('next=backup');
   });
 
+  // A model in the usage without a count did run: how much it wrote is not
+  // known, so another run could post the same comments again (23 Dec 2026).
+  it.each([
+    ['no count', { inputTokens: 90000 }],
+    ['an empty count', { inputTokens: 90000, outputTokens: null }],
+    ['no usage of its own', null]
+  ])(
+    "never starts another run when the run's own model is listed with %s",
+    (_, usage) => {
+      const got = check({
+        next: 'main',
+        backup: true,
+        record: [
+          INIT_FABLE,
+          { ...FABLE_WROTE, modelUsage: { 'claude-fable-5-2': usage } }
+        ]
+      });
+      expect(got.next).toBe('next=');
+      expect(got.recordKept).toBe(true);
+    }
+  );
+
+  // A result without any usage is judged by its cost, as a record without an
+  // init message is (as in foxleague-agent, REV-11).
+  it.each([
+    ['cost something', 1.19, 'next='],
+    ['cost nothing', 0, 'next=main']
+  ])('judges a run without any usage by its cost: it %s', (_, cost, next) => {
+    const result = { type: 'result', is_error: true, total_cost_usd: cost };
+    expect(
+      check({ next: 'main', backup: true, record: [INIT_FABLE, result] }).next
+    ).toBe(next);
+  });
+
   it("never starts another run once the run's own model wrote something", () => {
     expect(
       check({ next: 'main', backup: true, record: [INIT_FABLE, FABLE_WROTE] })
