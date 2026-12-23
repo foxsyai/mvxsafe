@@ -364,6 +364,42 @@ describe('arguments mvxvest would read differently (review of PR #26)', () => {
     );
   });
 
+  it('a total of more than 100 bytes is red: mvxvest refuses it since version 5', async () => {
+    const withTotal = async (amount: bigint) => {
+      const huge = [
+        {
+          beneficiary: ALICE,
+          schedule: trancheSchedule([{ time: FIRST, amount }])
+        }
+      ];
+      const action = actionOf(await batch({ entries: [entries[0]] }));
+      const args = action.fields[0].arguments;
+      // By hand, since the builder refuses it: the payment, then the batch.
+      const [cancelable, label, beneficiary, total, schedule] =
+        encodeCreateBatchArgs({
+          cancelable: true,
+          label: 'Grants 2026',
+          entries: huge
+        }).map((part) => Buffer.from(part));
+      action.fields[0].arguments = [
+        args[0],
+        total,
+        args[2],
+        cancelable,
+        label,
+        beneficiary,
+        total,
+        schedule
+      ];
+      mockFacts.current = factsWith({ safeBalance: 2n ** 900n });
+      return texts(red((await inspectAction(action, SAFE)).checks));
+    };
+    expect(await withTotal(2n ** 800n)).toMatch(
+      /Vesting 1: its total is longer than 100 bytes.* Carried out, the batch fails and the action is used up\./
+    );
+    expect(await withTotal(2n ** 800n - 1n)).not.toMatch(/longer than 100/);
+  });
+
   it('control: the same create without the extra argument is read', async () => {
     const action = actionOf(await batch({ entries: [entries[0]] }));
     const [token, amount, , cancelable, label, beneficiary, total, schedule] =

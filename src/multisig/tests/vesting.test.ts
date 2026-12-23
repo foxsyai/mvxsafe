@@ -26,6 +26,7 @@ import {
   trancheSchedule,
   vestedAtCreation,
   VESTING_LIMITS,
+  vestingContractProblem,
   VestingFacts,
   vestingGasNeed,
   vestingPayment,
@@ -46,6 +47,7 @@ const ALICE = 'erd1v6zzkkmhhq9vrtyedy0xwmzdnme8tzj5pvcvlnrys87zmkunxezsvh4kq3';
 const ERIN = 'erd1vsfzda20hmvjc7f7mymvyff5gusql04yug2ehtchrdalj2dad85q3685a5';
 const FRANK = 'erd15ugay3nmrezmar6fx84s7n8rqf9s5vne0yrqtrcgtlacyy3rmg8skz0fqn';
 const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const TOKEN = 'TSAFED-e52b18';
 const UNIT = 10n ** 18n;
 const DAY = 86400;
@@ -336,6 +338,31 @@ describe('what is refused before anything is proposed', () => {
         entries: [{ beneficiary: ERIN, schedule: trancheSchedule(tranches) }]
       })
     ).toMatch(/at most 120 tranches/);
+  });
+
+  // mvxvest's version 5: a total longer than 100 bytes is more than one
+  // transfer can carry, so create and createBatch refuse the whole batch.
+  it('a total of more than 100 bytes, which mvxvest refuses since version 5', () => {
+    const of = (...amounts: bigint[]) => [
+      {
+        beneficiary: ERIN,
+        schedule: trancheSchedule(
+          amounts.map((amount, at) => ({ time: FIRST + at * DAY, amount }))
+        )
+      }
+    ];
+    const rich = facts({ safeBalance: 2n ** 900n });
+    const most = 2n ** 800n - 1n;
+    expect(problem({ facts: rich, entries: of(most) })).toBe('');
+    expect(problem({ facts: rich, entries: of(most, 1n) })).toMatch(
+      /^Vesting 1: its total is longer than 100 bytes/
+    );
+    expect(problem({ facts: rich, entries: of(2n ** 800n) })).toMatch(
+      /^Vesting 1: its total is longer than 100 bytes/
+    );
+    expect(
+      problem({ facts: rich, entries: [...of(1n), ...of(2n ** 800n)] })
+    ).toMatch(/^Vesting 2: its total is longer than 100 bytes/);
   });
 
   it('a tranche of nothing', () => {
@@ -1176,21 +1203,34 @@ describe('the gas a vesting is given', () => {
 });
 
 describe('the pinned contracts', () => {
-  it('mainnet and devnet name mvxvest version 4; testnet has none', () => {
+  it('mainnet and devnet name mvxvest version 5; testnet has none', () => {
     expect(mvxvestFor('mainnet')).toEqual({
       address: 'erd1qqqqqqqqqqqqqpgqlzpdsymdk7zxekm9pvtpxja4gfx6trwluc2qgmllsu',
-      codeHashes: [V4],
+      codeHashes: [V5],
       claimKey: 'VESTKEY-f56bea',
       cancelKey: 'VESTCANCEL-ae94f5'
     });
     expect(mvxvestFor('devnet')).toEqual({
       address: 'erd1qqqqqqqqqqqqqpgqak3uxq7z93x0rgjq5e47xvcmeuauukytf6cq26xfrp',
-      codeHashes: [V4],
+      codeHashes: [V5],
       claimKey: 'VESTKEY-8f217c',
       cancelKey: 'VESTCANCEL-bd731d'
     });
     expect(mvxvestFor('testnet')).toBeNull();
   });
+
+  // Both networks were upgraded on 23 Dec 2026, so version 4 is no longer the
+  // code there: only the code that runs and was checked is accepted.
+  it.each(['mainnet', 'devnet'])(
+    '%s: version 5 is accepted, version 4 is refused',
+    (network) => {
+      const pinned = mvxvestFor(network);
+      expect(vestingContractProblem(pinned, facts({ codeHash: V5 }))).toBe('');
+      expect(vestingContractProblem(pinned, facts({ codeHash: V4 }))).toMatch(
+        /not a release of mvxvest/
+      );
+    }
+  );
 });
 
 // Keep the helpers honest: they are what the card and the form show.
