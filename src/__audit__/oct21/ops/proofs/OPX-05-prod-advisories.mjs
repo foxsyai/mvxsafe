@@ -15,9 +15,8 @@
 // (patched_versions "<0.0.0") are listed but do not count: no change could make
 // them pass. The ones pnpm-workspace.yaml passes over by id (ignoreGhsas) are
 // not listed at all: pnpm leaves them out of its report and only its totals
-// count them. Since 23 Dec 2026 two of those are high with a fixed release, one
-// the tree cannot take (domutils), so exit 0 does not mean they are fixed:
-// src/__audit__/dec23/ops pins why they may be passed over. Exit 1 when
+// count them. From 23 to 24 Dec 2026 two of those were high with a fixed release
+// (domutils). None is passed over since: src/__audit__/dec24/ops. Exit 1 when
 // `pnpm audit --prod` reports a high or critical advisory that has a fixed
 // release, 0 otherwise.
 //
