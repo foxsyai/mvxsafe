@@ -39,7 +39,8 @@ overrides:
   # which pins 1.44.0. 1.53.2 is the last patch of the first fixed line.
   es-toolkit@>=1.26.0 <1.53.1: 1.53.2
 # `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). What
-# it may pass over, each with no fixed release and no way into the bundle:
+# it may pass over, each with no way into the bundle and no fixed release the
+# tree can take:
 # braces, reached only through @types/jest in sdk-dapp's dependencies.
 # uuid 8.3.2 (moderate, fixed in 11): the bounds check missing from v3(), v5()
 # and v6() when they are given a buffer. sdk-core, its only user here, calls

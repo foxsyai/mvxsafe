@@ -14,9 +14,11 @@
 // code is in the bundle. htmlparser2 10 does not accept domutils 4 (ESM only)
 // and html-react-parser 5, which react-output-target asks for, stays on it. So
 // the two domutils advisories are passed over in auditConfig while that holds:
-// the last test fails the day sdk-dapp-ui or the app reaches the parser.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// the last three tests fail the day anything else can reach the parser (review
+// of PR #64: another dependent in the lockfile, or the runtime entry of
+// react-output-target starting to import it).
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(__dirname, '../../../..');
 const lockfile = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
@@ -51,6 +53,23 @@ const ignored = (): string[] => {
   return [...workspace.slice(at).matchAll(/^\s+- (GHSA-[\w-]+)/gm)].map(
     (match) => match[1]
   );
+};
+
+// The packages whose locked dependencies name this package (the snapshots part
+// of the lockfile: a key at two spaces, its dependencies at six).
+const dependents = (name: string): string[] => {
+  const found = new Set<string>();
+  const lines = lockfile.slice(lockfile.indexOf('\nsnapshots:')).split('\n');
+  let owner = '';
+  for (const line of lines) {
+    const key = line.match(/^ {2}'?(@?[^@'\s]+)@/);
+    if (key) {
+      owner = key[1];
+    } else if (line.match(/^ {6}'?([^:']+)'?: /)?.[1] === name) {
+      found.add(owner);
+    }
+  }
+  return [...found].sort();
 };
 
 // The JavaScript and TypeScript files under a folder, at any depth (sdk-dapp-ui
@@ -103,5 +122,54 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
         parser.test(readFileSync(join(root, 'src', file), 'utf8'))
       );
     expect(app).toEqual([]);
+  });
+
+  it('locks the parser chain with one dependent at each link, from domutils up to sdk-dapp-ui', () => {
+    const chain = [
+      'domutils',
+      'htmlparser2',
+      'html-dom-parser',
+      'html-react-parser',
+      '@stencil/react-output-target',
+      '@multiversx/sdk-dapp-ui'
+    ];
+    for (let i = 0; i + 1 < chain.length; i++) {
+      expect([chain[i], dependents(chain[i])]).toEqual([
+        chain[i],
+        [chain[i + 1]]
+      ]);
+    }
+  });
+
+  it('never reaches the parser from the runtime entry of react-output-target or a file it imports', () => {
+    // pnpm puts a package's dependencies next to it; react-output-target does
+    // not export its package.json, so it is found there.
+    const ui = realpathSync(join(root, 'node_modules/@multiversx/sdk-dapp-ui'));
+    const dist = join(dirname(ui), '..', '@stencil/react-output-target/dist');
+    const seen = new Set<string>();
+    const queue = [join(dist, 'runtime.js'), join(dist, 'runtime.cjs')];
+    while (queue.length) {
+      const file = queue.shift() as string;
+      if (seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      const text = readFileSync(file, 'utf8');
+      expect([file, /html-react-parser|\.\/ssr/.test(text)]).toEqual([
+        file,
+        false
+      ]);
+      for (const match of text.matchAll(
+        /(?:from ?|import\(|require\()['"](\.{1,2}\/[^'"]+)['"]/g
+      )) {
+        queue.push(join(dirname(file), match[1]));
+      }
+    }
+    // Control: the entry and its chunk were read, and the parser is in the
+    // server-side entry, so the pattern is the right one.
+    expect(seen.size).toBeGreaterThanOrEqual(4);
+    expect(readFileSync(join(dist, 'ssr.js'), 'utf8')).toMatch(
+      /html-react-parser/
+    );
   });
 });
