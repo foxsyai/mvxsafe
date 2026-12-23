@@ -15,7 +15,7 @@
 // and html-react-parser 5, which react-output-target asks for, stays on it. So
 // the two domutils advisories are passed over in auditConfig while that holds:
 // the last three tests fail the day anything else can reach the parser (review
-// of PR #64: another dependent in the lockfile, or the runtime entry of
+// of PR #64: another dependent in the lockfile or the runtime entry of
 // react-output-target starting to import it).
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -165,7 +165,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
         queue.push(join(dirname(file), match[1]));
       }
     }
-    // Control: the entry and its chunk were read, and the parser is in the
+    // Control: the entry and its chunk were read; the parser is in the
     // server-side entry, so the pattern is the right one.
     expect(seen.size).toBeGreaterThanOrEqual(4);
     expect(readFileSync(join(dist, 'ssr.js'), 'utf8')).toMatch(
