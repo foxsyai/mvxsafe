@@ -36,9 +36,10 @@ What the form refuses, the builder (`src/multisig/vesting.js`) refuses too. They
 what was read on chain at that moment:
 
 - **The contract:**
-  - only the network's pinned mvxvest, which must run a release mvxsafe accepts (version 4, code
-    hash `0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246`, hashed from the code
-    itself);
+  - only the network's pinned mvxvest, which must run a release mvxsafe accepts (version 5, code
+    hash `4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70`, hashed from the code
+    itself). An upgrade of mvxvest therefore needs a release of mvxsafe first: until it is live,
+    every create and cancel is refused;
   - its key collections must be the pinned ones;
   - creation must not be paused;
   - the safe must be payable by smart contracts. Otherwise the keys and refunds could not reach it.
@@ -49,6 +50,8 @@ what was read on chain at that moment:
     sends a key, a built-in call each. The network allows 100 in a transaction. From a safe in
     mvxvest's shard the safe's own transfer counts too, so 49 with a token fee would be exactly 100;
   - at most 120 tranches each, every one more than zero;
+  - a total of at most 100 bytes each, which is less than 2^800 units. No real token comes near it.
+    mvxvest refuses a longer one since version 5, because one transfer could not carry it;
   - dates in whole seconds, strictly increasing, the last within 30 years;
   - a tranche dated at or before now only as a choice. Since 8 December 2026 mvxsafe takes one,
     because an agreement can date a tranche before the vesting is created. mvxvest takes it too:
@@ -181,6 +184,8 @@ Measured by simulation on 6 November (`scripts/devnet/vest-gas.mjs`) and by the 
 - **A vesting's tranches cost more the more there are.** mvxvest decodes, checks, stores and logs the
   list as one value. On the pinned devnet mvxvest, with fees on, one cancelable vesting cost about
   16.8M + 0.34M × t + 0.0054M × t² for t tranches: 28.1M for 24, 69.3M for 72, 135.3M for 120.
+  Measured again on version 5 on 23 December: 17.1M for one, 28.5M for 24, 70.6M for 72, within 2%
+  of that. 120 was not measured again.
 - **Each vesting:** 9.9M when cancelable, 6.8M when not. A fresh copy of the same code costs less.
 - **The safe itself** reads the whole action back from its storage before the call leaves: about
   6,300 gas a byte (54.7M for a 7,827-byte batch).
@@ -292,6 +297,23 @@ vestings, both cancelable:
 The card of #58 also said "Tried just now as the safe would send it: it works and needs 13,584,486
 gas". That trial sees only the part that runs in the safe's shard, so the card gives the larger,
 measured need (`inspect.ts`). #57 shows what the smaller figure would have done.
+
+### mvxvest version 5 (23 December 2026, `vest.mjs v5`)
+
+mvxvest was upgraded from version 4 to version 5 on both networks that day. mvxsafe accepted only
+version 4, so it refused every create and cancel until its own release 1.0.7. The run below is on the
+pinned devnet contract, code hash `4271ff12…`, with the shipped builders and the gas the card gives.
+One cancelable vesting of 5 TSAFED for erin: 2 dated a day before, 3 dated 180 days later.
+
+| Step | Action | Hash |
+| --- | --- | --- |
+| Carried out with 44.9M gas, paying exactly 5.005 TSAFED and 0.1 EGLD. The cancel key `VESTCANCEL-bd731d-01cb` arrives in the safe | #61 | `c91bfe33d9f24d7ea257182cce46656c6a5afb12c9cb8d21e5f9269ea86fa151` |
+| erin claims at once with `VESTKEY-8f217c-02fe`: exactly 2 TSAFED | | `1c05c88ff3df76da2f96ae2b1f4a6c339c70556fbf635830cb01cf5859b83e1a` |
+| The safe cancels with 24.5M gas: the unvested 3 TSAFED come back | #62 | `7597dc6ea8ffeb43a7d1c65df3650f42a50bdfbee4bcaee0c293fa03b12146a8` |
+
+The limit on a total was tried by simulation against the same contract. A total of 2^800 units is
+refused with "total too large for one transfer". One unit less passes that check and is refused only
+because the trial did not pay for it.
 
 ## The audit of 6 November
 

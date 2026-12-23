@@ -52,7 +52,7 @@ import type { VestingState } from 'multisig/vestingReads';
 import { ALICE, BOB, CAROL, SAFE } from '../../__audit__/display/fixtures';
 
 const mockHeld = new Set<string>();
-const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const UNIT = 10n ** 18n;
 const DAY = 86400;
 const TOKEN = 'FOXSY-5d5f3e';
@@ -61,7 +61,7 @@ const NOW = Math.floor(Date.now() / 1000);
 const FIRST = NOW + 30 * DAY;
 
 const factsWith = (over: Partial<VestingFacts> = {}): VestingFacts => ({
-  codeHash: V4,
+  codeHash: V5,
   creationPaused: false,
   claimKeyIssued: true,
   cancelKeyIssued: true,
@@ -362,6 +362,42 @@ describe('arguments mvxvest would read differently (review of PR #26)', () => {
     expect(texts(red((await inspectAction(action, SAFE)).checks))).toMatch(
       /no vesting/
     );
+  });
+
+  it('a total of more than 100 bytes is red: mvxvest refuses it since version 5', async () => {
+    const withTotal = async (amount: bigint) => {
+      const huge = [
+        {
+          beneficiary: ALICE,
+          schedule: trancheSchedule([{ time: FIRST, amount }])
+        }
+      ];
+      const action = actionOf(await batch({ entries: [entries[0]] }));
+      const args = action.fields[0].arguments;
+      // By hand, since the builder refuses it: the payment, then the batch.
+      const [cancelable, label, beneficiary, total, schedule] =
+        encodeCreateBatchArgs({
+          cancelable: true,
+          label: 'Grants 2026',
+          entries: huge
+        }).map((part) => Buffer.from(part));
+      action.fields[0].arguments = [
+        args[0],
+        total,
+        args[2],
+        cancelable,
+        label,
+        beneficiary,
+        total,
+        schedule
+      ];
+      mockFacts.current = factsWith({ safeBalance: 2n ** 900n });
+      return texts(red((await inspectAction(action, SAFE)).checks));
+    };
+    expect(await withTotal(2n ** 800n)).toMatch(
+      /Vesting 1: its total is longer than 100 bytes.* Carried out, the batch fails and the action is used up\./
+    );
+    expect(await withTotal(2n ** 800n - 1n)).not.toMatch(/longer than 100/);
   });
 
   it('control: the same create without the extra argument is read', async () => {

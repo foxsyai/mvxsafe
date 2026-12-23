@@ -85,7 +85,7 @@ import { Safe } from 'pages/Safe/Safe';
 import { ALICE, BOB, CAROL, SAFE, useChain } from '../../display/fixtures';
 import { connectAs } from '../../display/mocks';
 
-const V4 = '0e9ebff7c674c9fa4fb7c950a6edfb239a63ba688e88663b2f606ab45db04246';
+const V5 = '4271ff128e5657a4d4065d3add7aebe9386b5cfd95aa44248bca85bcc4bc6a70';
 const UNIT = 10n ** 18n;
 const DAY = 86400;
 const TOKEN = 'WEGLD-a28c59';
@@ -94,7 +94,7 @@ const pin = mvxvestFor('devnet')!;
 const mockSaid = `Claimable as soon as it is created: 5 ${TOKEN}`;
 const mockAsked: boolean[] = [];
 const mockFacts: VestingFacts = {
-  codeHash: V4,
+  codeHash: V5,
   creationPaused: false,
   claimKeyIssued: true,
   cancelKeyIssued: true,
