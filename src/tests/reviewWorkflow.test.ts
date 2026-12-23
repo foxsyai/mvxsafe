@@ -3,7 +3,7 @@
  */
 // The review workflow, brought in line with foxleague-agent's on 6 Dec 2026:
 // - the runs: Claude Fable 5.2 at high effort on the main token first, then
-//   Fable on the backup token, then Claude Opus 5.5 at extra-high effort on the
+//   Fable on the backup token, then Claude Opus 5.6 at extra-high effort on the
 //   main token and last Opus on the backup token (the owner's choice of 22 Dec
 //   2026: Fable on both tokens before Opus); a run starts only when the one
 //   before it provably reached no model. The verdict names the run that gave
@@ -86,7 +86,7 @@ const RUNS = [
 ];
 
 describe('the review runs, as in foxleague-agent', () => {
-  it('reviews with Fable 5.2 at high effort first and Opus 5.5 at extra-high effort after it', () => {
+  it('reviews with Fable 5.2 at high effort first and Opus 5.6 at extra-high effort after it', () => {
     const fable = anchored('review_args');
     const opus = anchored('opus_args');
     expect(fable.slice(0, 2)).toEqual([
@@ -94,7 +94,7 @@ describe('the review runs, as in foxleague-agent', () => {
       '--effort high'
     ]);
     expect(opus.slice(0, 2)).toEqual([
-      '--model claude-opus-5-5',
+      '--model claude-opus-5-6',
       '--effort xhigh'
     ]);
     // Only the model and the effort differ: the same turns, settings and tools.
@@ -274,7 +274,7 @@ const INIT_FABLE = {
   subtype: 'init',
   model: 'claude-fable-5-2'
 };
-const INIT_OPUS = { type: 'system', subtype: 'init', model: 'claude-opus-5-5' };
+const INIT_OPUS = { type: 'system', subtype: 'init', model: 'claude-opus-5-6' };
 const ONLY_HAIKU = {
   type: 'result',
   is_error: true,
@@ -338,6 +338,40 @@ describe('a run whose own model never answered', () => {
       check({ next: 'backup', backup: true, record: [INIT_OPUS, ONLY_HAIKU] })
         .next
     ).toBe('next=backup');
+  });
+
+  // A model in the usage without a count did run: how much it wrote is not
+  // known, so another run could post the same comments again (23 Dec 2026).
+  it.each([
+    ['no count', { inputTokens: 90000 }],
+    ['an empty count', { inputTokens: 90000, outputTokens: null }],
+    ['no usage of its own', null]
+  ])(
+    "never starts another run when the run's own model is listed with %s",
+    (_, usage) => {
+      const got = check({
+        next: 'main',
+        backup: true,
+        record: [
+          INIT_FABLE,
+          { ...FABLE_WROTE, modelUsage: { 'claude-fable-5-2': usage } }
+        ]
+      });
+      expect(got.next).toBe('next=');
+      expect(got.recordKept).toBe(true);
+    }
+  );
+
+  // A result without any usage is judged by its cost, as a record without an
+  // init message is (as in foxleague-agent, REV-11).
+  it.each([
+    ['cost something', 1.19, 'next='],
+    ['cost nothing', 0, 'next=main']
+  ])('judges a run without any usage by its cost: it %s', (_, cost, next) => {
+    const result = { type: 'result', is_error: true, total_cost_usd: cost };
+    expect(
+      check({ next: 'main', backup: true, record: [INIT_FABLE, result] }).next
+    ).toBe(next);
   });
 
   it("never starts another run once the run's own model wrote something", () => {
@@ -421,7 +455,7 @@ describe('the verdict names the run that gave it', () => {
       'pass\nread every file\n'
     );
     expect(got.status).toBe(0);
-    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+    expect(got.by).toBe('by=Opus 5.6 xhigh on the main token');
   });
 
   it('names Opus on the main token after Fable without a backup token', () => {
@@ -434,7 +468,7 @@ describe('the verdict names the run that gave it', () => {
       },
       'pass\nread every file\n'
     );
-    expect(got.by).toBe('by=Opus 5.5 xhigh on the main token');
+    expect(got.by).toBe('by=Opus 5.6 xhigh on the main token');
   });
 
   it('names the last run when no run recorded a verdict', () => {
@@ -446,7 +480,7 @@ describe('the verdict names the run that gave it', () => {
     });
     expect(got.status).toBe(1);
     expect(got.output).toContain(
-      'the last run: Opus 5.5 xhigh on the backup token'
+      'the last run: Opus 5.6 xhigh on the backup token'
     );
   });
 
