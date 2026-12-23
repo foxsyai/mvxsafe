@@ -12,9 +12,14 @@
 // here now means their gate is red too.)
 //
 // Needs the npm registry (read-only). Advisories with no fixed release at all
-// (patched_versions "<0.0.0", e.g. braces) are listed but do not count: no
-// change could make them pass. Exit 1 when `pnpm audit --prod` reports a high
-// or critical advisory that has a fixed release, 0 otherwise.
+// (patched_versions "<0.0.0") are listed but do not count: no change could make
+// them pass. The ones pnpm-workspace.yaml passes over by id (ignoreGhsas) are
+// not listed at all: pnpm leaves them out of its report and only its totals
+// count them. Since 23 Dec 2026 two of those are high with a fixed release, one
+// the tree cannot take (domutils), so exit 0 does not mean they are fixed:
+// src/__audit__/dec23/ops pins why they may be passed over. Exit 1 when
+// `pnpm audit --prod` reports a high or critical advisory that has a fixed
+// release, 0 otherwise.
 //
 //   node src/__audit__/oct21/ops/proofs/OPX-05-prod-advisories.mjs
 import { spawnSync } from 'node:child_process';
@@ -63,5 +68,5 @@ if (fixable.length) {
   process.exit(1);
 }
 console.log(
-  '\nOK: no high or critical advisory with a fixed release against production dependencies'
+  '\nOK: no high or critical advisory with a fixed release against production dependencies, besides the ids pnpm-workspace.yaml passes over'
 );

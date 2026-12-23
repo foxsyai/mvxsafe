@@ -9,8 +9,10 @@
 // override has to move before anything can ship, and the sister repository (mvxvest) has no audit
 // step in CI or in its deploy script, so nothing there would say so.
 //
-// Needs the npm registry (read-only). Advisories with no fixed release at all do not count. Exit 1
-// while the production tree carries a high or critical advisory that has a fixed release.
+// Needs the npm registry (read-only). Advisories with no fixed release at all do not count. The ones
+// pnpm-workspace.yaml passes over by id (ignoreGhsas) are not in pnpm's report, so exit 0 does not mean
+// they are fixed (see OPX-05). Exit 1 while the report has a high or critical advisory that has a fixed
+// release.
 //
 //   node src/__audit__/nov01/ops/proofs/OPZ-08-prod-advisories.mjs
 //   MVXVEST=/path/to/mvxvest node ...        # also checks that repository's dapp/
@@ -72,5 +74,5 @@ if (bad) {
   process.exit(1);
 }
 console.log(
-  '\nOK: no high or critical advisory with a fixed release in the production tree'
+  '\nOK: no high or critical advisory with a fixed release in the production tree, besides the ids pnpm-workspace.yaml passes over'
 );

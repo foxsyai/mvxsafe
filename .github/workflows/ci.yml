@@ -75,8 +75,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # No high advisory with a fix in what ships; pnpm-workspace.yaml lists
-      # the ones without (OPX-05).
+      # No high advisory in the production dependencies, except the ones
+      # pnpm-workspace.yaml passes over by id: each has no way into the bundle
+      # and no fixed release the tree can take, with the reason there (OPX-05).
       - run: pnpm audit --prod --audit-level=high
       # src/config/index.ts is generated per network and is not in git, so it
       # has to exist before anything typechecks.
