@@ -13,10 +13,12 @@
 // html-react-parser; sdk-dapp-ui imports its runtime entry alone, so no domutils
 // code is in the bundle. htmlparser2 10 does not accept domutils 4 (ESM only)
 // and html-react-parser 5, which react-output-target asks for, stays on it. So
-// the two domutils advisories are passed over in auditConfig while that holds:
-// the last three tests fail the day anything else can reach the parser (review
-// of PR #64: another dependent in the lockfile or the runtime entry of
-// react-output-target starting to import it).
+// the two domutils advisories were passed over in auditConfig until 24 Dec 2026,
+// when pnpm-workspace.yaml took html-react-parser out of the tree
+// (src/__audit__/dec24/ops). The last three tests fail the day anything asks for
+// the parser again (review of PR #64: another dependent in the lockfile or the
+// runtime entry of react-output-target starting to import it, which would now
+// break the build).
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
@@ -148,24 +150,17 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
     expect(named.filter((name) => PARSER_CHAIN.includes(name))).toEqual([]);
   });
 
-  it('locks the parser chain with one dependent at each link, from domutils up to sdk-dapp-ui', () => {
-    const chain = [
-      'domutils',
-      'htmlparser2',
-      'html-dom-parser',
-      'html-react-parser',
-      '@stencil/react-output-target',
+  it('locks no link of the parser chain and nothing that asks for one', () => {
+    // Control: a package that is there has its dependents found.
+    expect(dependents('@stencil/react-output-target')).toEqual([
       '@multiversx/sdk-dapp-ui'
-    ];
-    for (let i = 0; i + 1 < chain.length; i++) {
-      expect([chain[i], dependents(chain[i])]).toEqual([
-        chain[i],
-        [chain[i + 1]]
-      ]);
+    ]);
+    for (const link of PARSER_CHAIN) {
+      expect([link, resolved(link), dependents(link)]).toEqual([link, [], []]);
     }
   });
 
-  it('never reaches the parser from the runtime entry of react-output-target or a file it imports', () => {
+  it('never reaches the parser or ts-morph from the runtime entry of react-output-target or a file it imports', () => {
     // pnpm puts a package's dependencies next to it; react-output-target does
     // not export its package.json, so it is found there.
     const ui = realpathSync(join(root, 'node_modules/@multiversx/sdk-dapp-ui'));
@@ -179,7 +174,7 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
       }
       seen.add(file);
       const text = readFileSync(file, 'utf8');
-      expect([file, /html-react-parser|\.\/ssr/.test(text)]).toEqual([
+      expect([file, /html-react-parser|ts-morph|\.\/ssr/.test(text)]).toEqual([
         file,
         false
       ]);
@@ -190,10 +185,12 @@ describe('the high advisories of 22 Dec 2026 in what ships', () => {
       }
     }
     // Control: the entry and its chunk were read; the parser is in the
-    // server-side entry, so the pattern is the right one.
+    // server-side entry and ts-morph in the code generator's (both out of the
+    // tree since 24 Dec 2026), so the pattern is the right one.
     expect(seen.size).toBeGreaterThanOrEqual(4);
     expect(readFileSync(join(dist, 'ssr.js'), 'utf8')).toMatch(
       /html-react-parser/
     );
+    expect(readFileSync(join(dist, 'index.js'), 'utf8')).toMatch(/ts-morph/);
   });
 });

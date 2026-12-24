@@ -61,23 +61,21 @@ overrides:
   # and none ships. The latest patch of each line, which also caps long keys.
   js-yaml@>=3.0.0 <3.15.2: 3.15.3
   js-yaml@>=4.0.0 <4.3.2: 4.3.3
-# `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). What
-# it may pass over, each with no way into the bundle and no fixed release the
-# tree can take:
-# braces, reached only through @types/jest in sdk-dapp's dependencies.
-# uuid 8.3.2 (moderate, fixed in 11): the bounds check missing from v3(), v5()
-# and v6() when they are given a buffer. sdk-core, its only user here, calls
-# v4() alone, in keystore code the app never runs; moving the signing
-# library's uuid two major versions is not worth that (checked 21 Oct 2026).
-# domutils 3.2.2 (two highs published 22 Dec 2026: CPU use in removeSubsets()
-# and getFeed(); fixed only in 4.1.0, which is ESM only and which htmlparser2
-# 10 does not accept): it comes through html-react-parser, which only the
-# server-side entry (ssr) of @stencil/react-output-target imports. sdk-dapp-ui
-# imports its runtime entry alone, so no domutils code is in the bundle
-# (checked on a build, 23 Dec 2026). src/__audit__/dec23/ops pins all of this.
-auditConfig:
-  ignoreGhsas:
-    - GHSA-vfj7-8cjw-p6xm
-    - GHSA-w5hq-g745-h8pq
-    - GHSA-42h4-gpjh-8xhf
-    - GHSA-67qx-9g9r-35qr
+  # 24 Dec 2026: react-output-target asks for two packages the site never uses.
+  # html-react-parser belongs to its server-side entry and brings domutils (six
+  # advisories, two high: GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr). ts-morph
+  # belongs to its code generator and brings minimatch. sdk-dapp-ui imports the
+  # runtime entry alone, which imports neither (src/__audit__/dec23/ops pins it).
+  '@stencil/react-output-target>html-react-parser': '-'
+  '@stencil/react-output-target>ts-morph': '-'
+  # minimatch (CPU use, GHSA-g3hv-75wg-m249; escape() matching too much or too
+  # little, GHSA-c859-jr93-m5j4): the copy left is the ESLint parser's.
+  minimatch@>=7.0.0 <11.0.8: 11.0.22
+  # uuid (a bounds check missing in v3, v5 and v6, GHSA-w5hq-g745-h8pq):
+  # sdk-core, its only user here, calls v4() alone. 11.1.1 is the first fixed
+  # release and still loads with require().
+  uuid@<11.1.1: 11.1.1
+# `pnpm audit --prod --audit-level=high` gates CI and deploy.sh (OPX-05). Since
+# 24 Dec 2026 it passes over nothing. An exception would go here by its id
+# (auditConfig, ignoreGhsas), only for an advisory with no way into the bundle
+# and no fixed release the tree can take, with the reason.
