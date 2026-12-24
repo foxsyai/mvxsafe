@@ -60,9 +60,8 @@ links="$(git ls-files -s | grep '^120000' | cut -f2- || true)"
 # Exactly the locked dependencies, and nothing ships that fails lint or its
 # tests, run against the network's own config.
 pnpm install --frozen-lockfile
-# No high advisory in the production dependencies, except the ones
-# pnpm-workspace.yaml passes over by id: each has no way into the bundle and no
-# fixed release the tree can take, with the reason there (OPX-05).
+# No high advisory in the production dependencies (OPX-05). An exception, if
+# there is ever one, is in pnpm-workspace.yaml by its id, with the reason.
 pnpm audit --prod --audit-level=high
 pnpm -s "copy-$NETWORK-config"
 npx eslint src --max-warnings 0
