@@ -67,5 +67,5 @@ if (fixable.length) {
   process.exit(1);
 }
 console.log(
-  '\nOK: no high or critical advisory with a fixed release against production dependencies, besides the ids pnpm-workspace.yaml passes over'
+  '\nOK: no high or critical advisory with a fixed release against production dependencies, besides any exception named in pnpm-workspace.yaml'
 );
